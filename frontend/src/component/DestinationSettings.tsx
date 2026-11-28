@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { usePlaceSearch } from '../hooks/usePlaceSearch'
 import type { Destination, DestinationInput } from '../types/index'
-import { geocodePlaceName } from '../utils/geocoding'
+import type { PlaceCandidate } from '../utils/geocoding'
 import styles from './DestinationSettings.module.css'
+import PlaceCandidateList from './PlaceCandidateList'
 
 interface DestinationSettingsProps {
   destination: Destination | null
@@ -48,8 +50,12 @@ export default function DestinationSettings({
   const [longitude, setLongitude] = useState('')
   const [landmarkName, setLandmarkName] = useState('')
   const [addressText, setAddressText] = useState('')
-  const [isGeocoding, setIsGeocoding] = useState(false)
-  const [geocodeError, setGeocodeError] = useState<string | null>(null)
+  // 今の座標がどの場所名に対応しているか。地図や数値で座標を決めたときは null (場所名はただのラベル)
+  const [nameForCoordinates, setNameForCoordinates] = useState<string | null>(null)
+  // 場所名だけ変えて保存しようとした後か。もう一度保存を押すと位置はそのままで保存する
+  const [keepCoordinatesOnSave, setKeepCoordinatesOnSave] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const { candidates, selected, isSearching, searchError, search, select, reset } = usePlaceSearch()
   const lastHandledPickVersion = useRef(0)
 
   useEffect(() => {
@@ -58,39 +64,32 @@ export default function DestinationSettings({
     lastHandledPickVersion.current = mapPickVersion
     setLatitude(mapPickedPoint.lat.toFixed(6))
     setLongitude(mapPickedPoint.lng.toFixed(6))
-  }, [isOpen, mapPickVersion, mapPickedPoint])
+    setNameForCoordinates(null)
+    setKeepCoordinatesOnSave(false)
+    select(null)
+  }, [isOpen, mapPickVersion, mapPickedPoint, select])
 
   const candidate = parseCoordinates(latitude, longitude)
 
-  const resolvePlaceAutomatically = async (placeName: string): Promise<Destination | null> => {
-    const trimmed = placeName.trim()
-    if (!trimmed) {
-      setGeocodeError('場所名を入力してください。')
-      return null
+  const searchPlace = async (): Promise<void> => {
+    setFormError(null)
+    if (!landmarkName.trim()) {
+      setFormError('場所名を入力してください。')
+      return
     }
+    await search(landmarkName, destination)
+  }
 
-    setIsGeocoding(true)
-    setGeocodeError(null)
-
-    try {
-      const result = await geocodePlaceName(trimmed)
-      if (!result) {
-        setGeocodeError('該当する場所が見つかりませんでした。別の表記でお試しください。')
-        return null
-      }
-
-      setLandmarkName(trimmed)
-      setAddressText(result.address)
-      setLatitude(result.lat.toFixed(6))
-      setLongitude(result.lng.toFixed(6))
-      onPreviewChange({ lat: result.lat, lng: result.lng })
-      return { lat: result.lat, lng: result.lng }
-    } catch {
-      setGeocodeError('住所の自動検索に失敗しました。入力内容を確認してください。')
-      return null
-    } finally {
-      setIsGeocoding(false)
-    }
+  const selectCandidate = (place: PlaceCandidate) => {
+    select(place)
+    setLandmarkName(place.name)
+    setAddressText(place.address)
+    setLatitude(place.lat.toFixed(6))
+    setLongitude(place.lng.toFixed(6))
+    setNameForCoordinates(place.name)
+    setKeepCoordinatesOnSave(false)
+    setFormError(null)
+    onPreviewChange({ lat: place.lat, lng: place.lng })
   }
 
   const openSettings = () => {
@@ -98,48 +97,70 @@ export default function DestinationSettings({
     setLongitude(destination?.lng.toString() ?? '')
     setLandmarkName(destinationName ?? '')
     setAddressText(destinationAddress ?? '')
+    setNameForCoordinates(destinationName?.trim() ?? '')
+    setKeepCoordinatesOnSave(false)
+    setFormError(null)
+    reset()
     onPreviewChange(destination)
     setIsOpen(true)
   }
 
   const closeSettings = () => {
     setIsOpen(false)
+    reset()
     onPickingChange(false)
     onPreviewChange(null)
   }
 
+  const updateLandmarkName = (value: string) => {
+    setLandmarkName(value)
+    setKeepCoordinatesOnSave(false)
+    // 場所名は検索語を兼ねるので、書き換えたら前の検索結果は使わない
+    reset()
+  }
+
   const updateLatitude = (value: string) => {
     setLatitude(value)
+    setNameForCoordinates(null)
+    select(null)
     onPreviewChange(parseCoordinates(value, longitude))
   }
 
   const updateLongitude = (value: string) => {
     setLongitude(value)
+    setNameForCoordinates(null)
+    select(null)
     onPreviewChange(parseCoordinates(latitude, value))
   }
 
   const saveDestination = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (isSaving) return
+    if (isSaving || isSearching) return
 
-    let nextCandidate = candidate
-    if (!nextCandidate) {
-      const resolved = await resolvePlaceAutomatically(landmarkName)
-      if (!resolved) return
-      nextCandidate = resolved
+    const trimmedName = landmarkName.trim()
+    const isNameChanged = nameForCoordinates !== null && trimmedName !== nameForCoordinates
+    if (!candidate || (isNameChanged && !keepCoordinatesOnSave)) {
+      // 座標が未設定、または場所名だけ書き換えられた: 新しい場所名で検索して候補を選んでもらう
+      if (!trimmedName) {
+        setFormError('場所名を入力するか、地図上で場所を選んでください。')
+        return
+      }
+      setFormError(null)
+      if (candidates.length === 0) await search(trimmedName, destination)
+      if (candidate) setKeepCoordinatesOnSave(true)
+      return
     }
 
-    if (!nextCandidate) return
-
     const saved = await onSave({
-      lat: nextCandidate.lat,
-      lng: nextCandidate.lng,
-      name: landmarkName.trim() || destinationName || null,
+      lat: candidate.lat,
+      lng: candidate.lng,
+      name: trimmedName || destinationName || null,
       address: addressText.trim() || destinationAddress || null,
     })
     if (!saved) return
 
     setIsOpen(false)
+    reset()
     onPickingChange(false)
     onPreviewChange(null)
   }
@@ -182,20 +203,33 @@ export default function DestinationSettings({
               <input
                 type="text"
                 value={landmarkName}
-                onChange={(event) => setLandmarkName(event.target.value)}
+                onChange={(event) => updateLandmarkName(event.target.value)}
                 placeholder="仙台駅"
                 maxLength={60}
               />
               <button
                 type="button"
                 className={styles['destination-settings__geocode-btn']}
-                onClick={() => void resolvePlaceAutomatically(landmarkName)}
-                disabled={isGeocoding || !landmarkName.trim()}
+                onClick={() => void searchPlace()}
+                disabled={isSearching || !landmarkName.trim()}
               >
-                {isGeocoding ? '検索中...' : '検索'}
+                {isSearching ? '検索中...' : '検索'}
               </button>
             </div>
           </label>
+
+          <PlaceCandidateList
+            candidates={candidates}
+            selectedId={selected?.id ?? null}
+            hint={
+              selected
+                ? null
+                : keepCoordinatesOnSave
+                  ? '候補を選ぶと目的地がその場所に移動します。名前だけ変える場合は「位置はそのままで保存」を押してください。'
+                  : '候補から目的地を選んでください。'
+            }
+            onSelect={selectCandidate}
+          />
 
           <label className={styles['destination-settings__field']}>
             住所・詳細
@@ -248,15 +282,16 @@ export default function DestinationSettings({
             </label>
           </div>
 
-          {geocodeError && <p className={styles['destination-settings__error']} role="alert">{geocodeError}</p>}
+          {formError && <p className={styles['destination-settings__error']} role="alert">{formError}</p>}
+          {searchError && <p className={styles['destination-settings__error']} role="alert">{searchError}</p>}
           {saveError && <p className={styles['destination-settings__error']} role="alert">{saveError}</p>}
 
           <button
             className={styles['destination-settings__save']}
             type="submit"
-            disabled={(!candidate && !landmarkName.trim()) || isSaving}
+            disabled={(!candidate && !landmarkName.trim()) || isSaving || isSearching}
           >
-            {isSaving ? '保存中...' : '目的地を保存'}
+            {isSaving ? '保存中...' : keepCoordinatesOnSave ? '位置はそのままで保存' : '目的地を保存'}
           </button>
         </form>
       )}
