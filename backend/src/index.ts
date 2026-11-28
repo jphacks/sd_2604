@@ -61,6 +61,14 @@ async function saveRoom(room: Room, env?: CloudflareBindings): Promise<void> {
   }
 }
 
+async function deleteRoom(roomId: string, env?: CloudflareBindings): Promise<void> {
+  delete roomsStore[roomId];
+
+  if (env?.meetpoint_rooms) {
+    await env.meetpoint_rooms.delete(`room:${roomId}`);
+  }
+}
+
 function getDistanceMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371e3;
   const φ1 = (lat1 * Math.PI) / 180;
@@ -191,6 +199,56 @@ app.post('/api/rooms/:roomId/join', async (c) => {
   });
 });
 
+app.post('/api/rooms/:roomId/leave', async (c) => {
+  const roomId = c.req.param('roomId');
+  let body: { userId?: unknown };
+  try {
+    body = await c.req.json<{ userId?: unknown }>();
+  } catch {
+    return c.json({ success: false, error: 'Invalid payload' }, 400);
+  }
+
+  const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
+  if (!userId) {
+    return c.json({ success: false, error: 'userId is required' }, 400);
+  }
+
+  const room = await getRoomById(roomId, c.env);
+  if (!room) {
+    return c.json({ success: false, message: 'Room not found' }, 404);
+  }
+
+  delete room.members[userId];
+  const remainingMembers = Object.values(room.members);
+
+  if (remainingMembers.length === 0) {
+    await deleteRoom(roomId, c.env);
+    return c.json({
+      success: true,
+      roomDeleted: true,
+      ownerId: null,
+      members: [],
+    });
+  }
+
+  if (!room.ownerId || room.ownerId === userId || !room.members[room.ownerId]) {
+    room.ownerId = remainingMembers[0].id;
+  }
+
+  await saveRoom(room, c.env);
+
+  return c.json({
+    success: true,
+    roomDeleted: false,
+    ownerId: room.ownerId,
+    members: remainingMembers,
+    room: {
+      ...room,
+      members: remainingMembers,
+    },
+  });
+});
+
 app.post('/api/rooms/:roomId/sync', async (c) => {
   const roomId = c.req.param('roomId');
   const body = await c.req.json<{
@@ -209,6 +267,9 @@ app.post('/api/rooms/:roomId/sync', async (c) => {
 
   const room = await getRoomById(roomId, c.env);
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
+  if (!room.members[body.userId]) {
+    return c.json({ success: false, message: 'Member not in room' }, 404);
+  }
 
   const targetLat = body.targetLat ?? room.targetLat;
   const targetLng = body.targetLng ?? room.targetLng;

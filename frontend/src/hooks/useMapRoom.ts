@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { MapApiClient } from '../component/MapApiClient'
 import type { Destination, DestinationInput, MapState } from '../types/index'
-import { readRoomOwnerId, readRoomParticipant } from '../utils/storage'
+import { readRoomOwnerId, readRoomParticipant, writeRoomOwnerId } from '../utils/storage'
 
 interface UseMapRoomParams {
   apiClient: MapApiClient
@@ -22,16 +22,25 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
   const [mapPickedPoint, setMapPickedPoint] = useState<Destination | null>(null)
   const [mapPickVersion, setMapPickVersion] = useState(0)
   const [viewRevision, setViewRevision] = useState(0)
+  const [isLeavingRoom, setIsLeavingRoom] = useState(false)
+  const [leaveRoomError, setLeaveRoomError] = useState<string | null>(null)
 
   const currentParticipantId = participantId ?? readRoomParticipant(roomId)?.id ?? null
   const persistedOwnerId = readRoomOwnerId(roomId)
 
   const isOwner = !!roomId && !!currentParticipantId && (
-    (!!mapState?.ownerId && mapState.ownerId === currentParticipantId) ||
-    persistedOwnerId === currentParticipantId
+    mapState
+      ? mapState.ownerId === currentParticipantId
+      : persistedOwnerId === currentParticipantId
   )
   const destinationLocked = Boolean(roomId) && !isOwner
   const meetingTimeLocked = Boolean(roomId) && !isOwner
+
+  useEffect(() => {
+    if (roomId && mapState && mapState.ownerId !== undefined) {
+      writeRoomOwnerId(roomId, mapState.ownerId ?? null)
+    }
+  }, [roomId, mapState])
 
   const refreshMapState = useCallback(async () => {
     try {
@@ -44,6 +53,7 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
   }, [apiClient, roomId])
 
   useEffect(() => {
+    if (isLeavingRoom) return
     let disposed = false
 
     const runRefresh = async () => {
@@ -65,7 +75,7 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
       disposed = true
       window.clearInterval(intervalId)
     }
-  }, [apiClient, roomId])
+  }, [apiClient, isLeavingRoom, roomId])
 
   const destination = previewDestination ?? mapState?.destination ?? null
   const meetingTime = roomInfoMeetingTime ?? mapState?.meetingTime ?? null
@@ -148,6 +158,29 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
     }
   }
 
+  const clearLeaveRoomError = () => {
+    setLeaveRoomError(null)
+  }
+
+  const leaveRoom = async (): Promise<boolean> => {
+    if (!roomId) return false
+
+    setIsLeavingRoom(true)
+    setLeaveRoomError(null)
+
+    try {
+      if (currentParticipantId) {
+        await apiClient.leaveRoom(roomId, currentParticipantId)
+      }
+      return true
+    } catch {
+      setLeaveRoomError('退室処理に失敗しました。通信環境を確認してもう一度お試しください。')
+      return false
+    } finally {
+      setIsLeavingRoom(false)
+    }
+  }
+
   return {
     mapState,
     connectionError,
@@ -159,16 +192,21 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
     mapPickedPoint,
     mapPickVersion,
     viewRevision,
+    isOwner,
     destinationLocked,
     meetingTimeLocked,
     destination,
     meetingTime,
     currentParticipantId,
+    isLeavingRoom,
+    leaveRoomError,
     setIsPickingOnMap,
     setPreviewDestination,
     saveDestination,
     saveMeetingTime,
     pickDestinationOnMap,
-    handleAddDelay
+    handleAddDelay,
+    clearLeaveRoomError,
+    leaveRoom,
   }
 }

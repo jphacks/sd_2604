@@ -11,6 +11,8 @@ interface MemberLocationSharingProps {
   roomId?: string | null
   userId?: string
   userName?: string
+  isLeaving?: boolean
+  onRequestLeave?: () => void
 }
 
 export default function MemberLocationSharing({
@@ -19,6 +21,8 @@ export default function MemberLocationSharing({
   roomId,
   userId,
   userName = '自分',
+  isLeaving = false,
+  onRequestLeave,
 }: MemberLocationSharingProps) {
   const [participantId] = useState(userId ?? getOrCreateParticipantId(roomId))
   const displayName = (userName || '自分').trim() || getStoredParticipantName('自分', roomId)
@@ -34,16 +38,17 @@ export default function MemberLocationSharing({
   }, [jamOutsideRadius])
 
   useEffect(() => {
+    if (isLeaving) return
     if (displayName) {
       saveLastParticipantName(displayName)
       if (roomId) {
         writeRoomParticipant(roomId, { id: participantId, name: displayName })
       }
     }
-  }, [displayName, participantId, roomId])
+  }, [displayName, isLeaving, participantId, roomId])
 
   useEffect(() => {
-    if (!isSharing || destinationLat === undefined || destinationLng === undefined) return
+    if (!isSharing || isLeaving || destinationLat === undefined || destinationLng === undefined) return
 
     const target = { lat: destinationLat, lng: destinationLng }
     const locationService = new MemberLocationService()
@@ -119,7 +124,7 @@ export default function MemberLocationSharing({
       disposed = true
       if (watchId !== null) navigator.geolocation.clearWatch(watchId)
     }
-  }, [apiClient, destinationLat, destinationLng, displayName, isSharing, participantId, roomId])
+  }, [apiClient, destinationLat, destinationLng, displayName, isLeaving, isSharing, participantId, roomId])
 
   const handleToggleSharing = (nextSharing: boolean) => {
     if (nextSharing) {
@@ -143,25 +148,40 @@ export default function MemberLocationSharing({
 
   return (
     <div className={styles['location-sharing']} aria-live="polite">
-      <label className={styles['location-sharing__switch-row']}>
-        <input
-          type="checkbox"
-          className={styles['location-sharing__switch-input']}
-          checked={isSharing}
-          onChange={(event) => handleToggleSharing(event.target.checked)}
-        />
-        <span className={styles['location-sharing__switch-slider']} aria-hidden="true" />
-        <span className={styles['location-sharing__switch-label']}>共有中</span>
-      </label>
+      <div className={styles.controlsRow}>
+        <div className={styles.toggleStack}>
+          <label className={styles['location-sharing__switch-row']}>
+            <input
+              type="checkbox"
+              className={styles['location-sharing__switch-input']}
+              checked={isSharing}
+              onChange={(event) => handleToggleSharing(event.target.checked)}
+            />
+            <span className={styles['location-sharing__switch-slider']} aria-hidden="true" />
+            <span className={styles['location-sharing__switch-label']}>共有中</span>
+          </label>
 
-      <label className={styles['location-sharing__jam-row']}>
-        <input
-          type="checkbox"
-          checked={jamOutsideRadius}
-          onChange={(event) => setJamOutsideRadius(event.target.checked)}
-        />
-        <span>ジャミング</span>
-      </label>
+          <label className={styles['location-sharing__jam-row']}>
+            <input
+              type="checkbox"
+              checked={jamOutsideRadius}
+              onChange={(event) => setJamOutsideRadius(event.target.checked)}
+            />
+            <span>ジャミング</span>
+          </label>
+        </div>
+
+        {roomId && onRequestLeave && (
+          <button
+            type="button"
+            className={styles.leaveButton}
+            onClick={onRequestLeave}
+            disabled={isLeaving}
+          >
+            退室する
+          </button>
+        )}
+      </div>
 
       {errorMessage && (
         <p className={styles['location-sharing__error']} role="status">
