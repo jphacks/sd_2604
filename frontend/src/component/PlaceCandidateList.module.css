@@ -1,0 +1,126 @@
+.root {
+  display: grid;
+  gap: 6px;
+}
+
+.hint {
+  margin: 0;
+  color: #52665d;
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #22352f;
+  cursor: pointer;
+  text-align: left;
+}
+
+.option:hover {
+  background: #f1f5f0;
+}
+
+.option.isSelected {
+  border-color: #237765;
+  background: #e8f1ec;
+  color: #195e50;
+}
+
+.check {
+  flex: 0 0 1em;
+  font-weight: 800;
+}
+
+.text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.address {
+  color: #738079;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* 地図上の目的地設定パネル */
+.compact .hint {
+  font-size: 11px;
+}
+
+.compact .list {
+  gap: 3px;
+}
+
+.compact .option {
+  padding: 5px 9px;
+  border-color: #e2e6df;
+  border-radius: 5px;
+  background: white;
+  line-height: 1.3;
+}
+
+.compact .text {
+  gap: 0;
+}
+
+.compact .option.isSelected {
+  border-color: #237765;
+  background: #e8f1ec;
+}
+
+.compact .name {
+  font-size: 13px;
+}
+
+.compact .address {
+  font-size: 11px;
+}
+
+/* 部屋作成ページ */
+.large .hint {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.large .list {
+  gap: 8px;
+}
+
+.large .option {
+  padding: 12px 14px;
+  border-color: #c8cfc7;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.large .option.isSelected {
+  border-color: #2a6052;
+  background: #dfe7e1;
+  color: #22352f;
+}
+
+.large .name {
+  font-size: clamp(16px, 4.5vw, 20px);
+}
+
+.large .address {
+  color: #47615d;
+  font-size: clamp(13px, 3.6vw, 15px);
+}
