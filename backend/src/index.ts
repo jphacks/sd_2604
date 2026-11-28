@@ -36,28 +36,104 @@ interface Room {
   targetLat: number;
   targetLng: number;
   meetingTime: string | null;
+  createdAt?: string;
+  expiresAt?: string;
   members: Record<string, MemberStatus>;
 }
 
+const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+const MIN_ROOM_GRACE_MS = 60 * 60 * 1000;
+const MIN_KV_TTL_SECONDS = 60;
+
 const roomsStore: Record<string, Room> = {};
+
+function computeRoomExpiresAt(
+  meetingTime: string | null | undefined,
+  createdAt?: string,
+  nowMs: number = Date.now(),
+): string {
+  const meetingMs = meetingTime ? Date.parse(meetingTime) : Number.NaN;
+  if (Number.isFinite(meetingMs)) {
+    return new Date(Math.max(meetingMs + ROOM_TTL_MS, nowMs + MIN_ROOM_GRACE_MS)).toISOString();
+  }
+
+  const createdMs = createdAt ? Date.parse(createdAt) : Number.NaN;
+  const baseMs = Number.isFinite(createdMs) ? createdMs : nowMs;
+  return new Date(Math.max(baseMs + ROOM_TTL_MS, nowMs + MIN_ROOM_GRACE_MS)).toISOString();
+}
+
+function getEffectiveExpiresAtMs(room: Room): number | null {
+  if (room.expiresAt) {
+    const parsed = Date.parse(room.expiresAt);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+
+  if (room.meetingTime) {
+    const meetingMs = Date.parse(room.meetingTime);
+    if (Number.isFinite(meetingMs)) return meetingMs + ROOM_TTL_MS;
+  }
+
+  if (room.createdAt) {
+    const createdMs = Date.parse(room.createdAt);
+    if (Number.isFinite(createdMs)) return createdMs + ROOM_TTL_MS;
+  }
+
+  return null;
+}
+
+function isRoomExpired(room: Room, nowMs: number = Date.now()): boolean {
+  const expiresAtMs = getEffectiveExpiresAtMs(room);
+  return expiresAtMs !== null && expiresAtMs <= nowMs;
+}
 
 async function getRoomById(roomId: string, env?: CloudflareBindings): Promise<Room | undefined> {
   if (env?.meetpoint_rooms) {
     const stored = await env.meetpoint_rooms.get(`room:${roomId}`);
-    if (stored) {
-      return JSON.parse(stored) as Room;
+    if (!stored) {
+      return undefined;
     }
+
+    const room = JSON.parse(stored) as Room;
+    if (isRoomExpired(room)) {
+      delete roomsStore[roomId];
+      await env.meetpoint_rooms.delete(`room:${roomId}`);
+      return undefined;
+    }
+
+    return room;
+  }
+
+  const localRoom = roomsStore[roomId];
+  if (localRoom && isRoomExpired(localRoom)) {
+    delete roomsStore[roomId];
     return undefined;
   }
 
-  return roomsStore[roomId];
+  return localRoom;
 }
 
 async function saveRoom(room: Room, env?: CloudflareBindings): Promise<void> {
+  const nowMs = Date.now();
+  let expiresAtMs = getEffectiveExpiresAtMs(room);
+  if (expiresAtMs === null) {
+    room.expiresAt = computeRoomExpiresAt(room.meetingTime, room.createdAt, nowMs);
+    expiresAtMs = Date.parse(room.expiresAt);
+  }
+
+  if (expiresAtMs <= nowMs) {
+    delete roomsStore[room.id];
+    if (env?.meetpoint_rooms) {
+      await env.meetpoint_rooms.delete(`room:${room.id}`);
+    }
+    return;
+  }
+
   roomsStore[room.id] = room;
 
   if (env?.meetpoint_rooms) {
-    await env.meetpoint_rooms.put(`room:${room.id}`, JSON.stringify(room));
+    const remainingSeconds = Math.ceil((expiresAtMs - nowMs) / 1000);
+    const expirationTtl = Math.max(MIN_KV_TTL_SECONDS, remainingSeconds);
+    await env.meetpoint_rooms.put(`room:${room.id}`, JSON.stringify(room), { expirationTtl });
   }
 }
 
@@ -96,6 +172,7 @@ app.post('/api/rooms', async (c) => {
 
     const ownerId = (body.ownerId && body.ownerId.trim()) || `owner_${crypto.randomUUID()}`;
 
+    const nowIso = new Date().toISOString();
     const ownerName = body.ownerName?.trim() || 'オーナー';
     const ownerMember: MemberStatus = {
       id: ownerId,
@@ -110,7 +187,7 @@ app.post('/api/rooms', async (c) => {
       locationJammed: false,
       isWithin500m: false,
       status: 'on_the_way',
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
 
     const newRoom: Room = {
@@ -123,6 +200,8 @@ app.post('/api/rooms', async (c) => {
       targetLat: body.targetLat,
       targetLng: body.targetLng,
       meetingTime: body.meetingTime,
+      createdAt: nowIso,
+      expiresAt: computeRoomExpiresAt(body.meetingTime, nowIso),
       members: { [ownerId]: ownerMember },
     };
 
@@ -329,6 +408,7 @@ app.put('/api/rooms/:roomId/meeting-time', async (c) => {
 
   if (body.meetingTime === null) {
     room.meetingTime = null;
+    room.expiresAt = computeRoomExpiresAt(null, room.createdAt);
     await saveRoom(room, c.env);
     return c.json({ success: true, meetingTime: null, room: { ...room, members: Object.values(room.members) } });
   }
@@ -338,6 +418,7 @@ app.put('/api/rooms/:roomId/meeting-time', async (c) => {
   }
 
   room.meetingTime = new Date(body.meetingTime).toISOString();
+  room.expiresAt = computeRoomExpiresAt(room.meetingTime, room.createdAt);
   await saveRoom(room, c.env);
   return c.json({ success: true, meetingTime: room.meetingTime, room: { ...room, members: Object.values(room.members) } });
 });
@@ -355,6 +436,7 @@ app.get('/api/rooms/:roomId/map-state', async (c) => {
     destinationName: room.destinationName ?? room.targetName ?? '目的地',
     destinationAddress: room.destinationAddress ?? null,
     meetingTime: room.meetingTime,
+    expiresAt: room.expiresAt ?? null,
     members: Object.values(room.members),
   });
 });
