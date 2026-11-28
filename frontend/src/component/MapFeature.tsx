@@ -20,9 +20,10 @@ interface MapFeatureProps {
     name: string
   }
   roomId?: string | null
+  onRoomNotFound?: () => void
 }
 
-export default function MapFeature({ apiClient, participant, roomInfo, roomId }: MapFeatureProps) {
+export default function MapFeature({ apiClient, participant, roomInfo, roomId, onRoomNotFound }: MapFeatureProps) {
   const {
     mapState,
     connectionError,
@@ -48,7 +49,8 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId }:
     apiClient,
     roomId,
     participantId: participant?.id,
-    roomInfoMeetingTime: roomInfo?.meetingTime
+    roomInfoMeetingTime: roomInfo?.meetingTime,
+    onRoomNotFound,
   })
 
   return (

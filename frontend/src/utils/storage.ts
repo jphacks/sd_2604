@@ -70,6 +70,16 @@ export function writeRoomOwnerId(roomId: string, ownerId: string | null): void {
   window.localStorage.setItem(KEYS.roomOwner(roomId), ownerId.trim())
 }
 
+// 退室時や無効なルーム検出時にルーム固有の永続化情報を削除
+export function clearRoomSession(roomId: string | null | undefined): void {
+  if (!roomId || typeof window === 'undefined') return
+  window.localStorage.removeItem(KEYS.roomParticipant(roomId))
+  window.localStorage.removeItem(KEYS.roomOwner(roomId))
+  if (window.localStorage.getItem(KEYS.LAST_ROOM_ID) === roomId) {
+    window.localStorage.removeItem(KEYS.LAST_ROOM_ID)
+  }
+}
+
 // 使用者の記録
 export function getStoredParticipantName(fallback: string = '自分', roomId?: string | null): string {
   if (typeof window === 'undefined') return fallback
