@@ -121,6 +121,7 @@ export default function App({ roomInfo, participant }: AppProps) {
         roomInfo={roomInfo} 
         participant={joinedParticipant ?? participant ?? roomParticipant ?? undefined} 
         roomId={roomId} 
+        onLeaveRoom={handleBackToCreate}
         onRoomNotFound={handleRoomNotFound}
       />
     )

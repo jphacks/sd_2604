@@ -1,8 +1,51 @@
 .location-sharing {
   display: grid;
-  gap: 12px;
+  gap: 10px;
   padding: 14px 18px;
   background: #fffefa;
+}
+
+.controlsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.toggleStack {
+  display: grid;
+  gap: 12px;
+}
+
+.leaveButton {
+  margin-left: auto;
+  padding: 8px 14px;
+  border: 1px solid #e3b5ac;
+  border-radius: 8px;
+  background: #fff6f4;
+  color: #b64231;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, opacity 0.15s;
+}
+
+.leaveButton:hover:not(:disabled) {
+  background: #fdeae6;
+  border-color: #d98e80;
+}
+
+.leaveButton:focus-visible {
+  outline: 2px solid #d9553d;
+  outline-offset: 2px;
+}
+
+.leaveButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .location-sharing__switch-row {
