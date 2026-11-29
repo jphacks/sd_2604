@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import '../App.css'
 import { useMapRoom } from '../hooks/useMapRoom'
 import DestinationMap from './DestinationMap'
 import DestinationSettings from './DestinationSettings'
+import LeaveRoomDialog from './LeaveRoomDialog'
 import type { MapApiClient } from './MapApiClient'
 import MeetingTimeSettings from './MeetingTimeSettings'
 import MemberLocationSharing from './MemberLocationSharing'
@@ -20,9 +22,11 @@ interface MapFeatureProps {
     name: string
   }
   roomId?: string | null
+  onLeaveRoom?: () => void
 }
 
-export default function MapFeature({ apiClient, participant, roomInfo, roomId }: MapFeatureProps) {
+export default function MapFeature({ apiClient, participant, roomInfo, roomId, onLeaveRoom }: MapFeatureProps) {
+  const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false)
   const {
     mapState,
     connectionError,
@@ -34,22 +38,46 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId }:
     mapPickedPoint,
     mapPickVersion,
     viewRevision,
+    isOwner,
     destinationLocked,
     meetingTimeLocked,
     destination,
     meetingTime,
+    isLeavingRoom,
+    leaveRoomError,
     setIsPickingOnMap,
     setPreviewDestination,
     saveDestination,
     saveMeetingTime,
     pickDestinationOnMap,
-    handleAddDelay
+    handleAddDelay,
+    clearLeaveRoomError,
+    leaveRoom,
   } = useMapRoom({
     apiClient,
     roomId,
     participantId: participant?.id,
     roomInfoMeetingTime: roomInfo?.meetingTime
   })
+
+  const handleOpenLeaveDialog = () => {
+    clearLeaveRoomError()
+    setIsLeaveDialogOpen(true)
+  }
+
+  const handleCancelLeaveDialog = () => {
+    if (isLeavingRoom) return
+    clearLeaveRoomError()
+    setIsLeaveDialogOpen(false)
+  }
+
+  const handleConfirmLeave = async () => {
+    const left = await leaveRoom()
+    if (left) {
+      setIsLeaveDialogOpen(false)
+      onLeaveRoom?.()
+    }
+  }
 
   return (
     <RoomLayout
@@ -107,6 +135,17 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId }:
         roomId={roomId}
         userId={participant?.id}
         userName={participant?.name}
+        isLeaving={isLeavingRoom}
+        onRequestLeave={roomId && onLeaveRoom ? handleOpenLeaveDialog : undefined}
+      />
+      <LeaveRoomDialog
+        isOpen={isLeaveDialogOpen}
+        isLeaving={isLeavingRoom}
+        isOwner={isOwner}
+        memberCount={mapState?.members.length ?? 1}
+        errorMessage={leaveRoomError}
+        onCancel={handleCancelLeaveDialog}
+        onConfirm={() => void handleConfirmLeave()}
       />
     </RoomLayout>
   )

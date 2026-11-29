@@ -4,7 +4,7 @@ import CreateRoomPage from './component/CreateRoomPage'
 import JoinRoomPage from './component/JoinRoomPage'
 import { MapApiClient } from './component/MapApiClient'
 import MapFeature from './component/MapFeature'
-import { readRoomParticipant } from './utils/storage'
+import { clearRoomSession, readRoomParticipant } from './utils/storage'
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? 'https://backend.yonu33.workers.dev').replace(/\/+$/, '')
 
@@ -17,6 +17,13 @@ function setRoomIdInUrl(roomId: string) {
   if (typeof window === 'undefined') return
   const url = new URL(window.location.href)
   url.searchParams.set('room', roomId)
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+function clearRoomIdFromUrl() {
+  if (typeof window === 'undefined') return
+  const url = new URL(window.location.href)
+  url.searchParams.delete('room')
   window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
@@ -51,6 +58,15 @@ export default function App({ roomInfo, participant }: AppProps) {
     setJoinedParticipant(newParticipant)
   }
 
+  const handleLeaveRoom = () => {
+    if (roomId) {
+      clearRoomSession(roomId)
+    }
+    clearRoomIdFromUrl()
+    setJoinedParticipant(undefined)
+    setRoomId(null)
+  }
+
   const roomParticipant = readRoomParticipant(roomId)
   const hasJoinedRoom = Boolean(roomId && (joinedParticipant || participant || roomParticipant))
 
@@ -62,6 +78,7 @@ export default function App({ roomInfo, participant }: AppProps) {
         roomInfo={roomInfo} 
         participant={joinedParticipant ?? participant ?? roomParticipant ?? undefined} 
         roomId={roomId} 
+        onLeaveRoom={handleLeaveRoom}
       />
     )
   }
