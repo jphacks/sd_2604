@@ -11,6 +11,11 @@ function formatMeetingDate(value?: string): string {
   }).format(date)
 }
 
+function formatRoomIdDisplay(roomId?: string | null): string {
+  if (!roomId) return '---'
+  return roomId.length > 8 ? `${roomId.slice(0, 8)}…` : roomId
+}
+
 interface RoomLayoutProps {
   roomId?: string | null
   meetingTime?: string
@@ -70,13 +75,13 @@ export default function RoomLayout({
                 type="button"
                 className={`room-id-block${copied ? ' is-copied' : ''}`}
                 onClick={() => void handleCopyRoomUrl()}
-                title="タップして部屋のURLをコピー"
+                title={roomId ? `部屋ID: ${roomId}（タップして部屋のURLをコピー）` : 'タップして部屋のURLをコピー'}
                 aria-label={roomId ? `部屋ID: ${roomId}。タップしてURLをコピー` : 'URLをコピー'}
               >
                 <span className="room-id-block__label">
                   {copied ? 'COPIED URL!' : 'ROOM ID'}
                 </span>
-                <span className="room-id-block__value">{roomId ?? '---'}</span>
+                <span className="room-id-block__value">{formatRoomIdDisplay(roomId)}</span>
               </button>
               {/* ドットを左、日付を右に配置することで、右端を時間（hh:mm）と揃えます */}
               <div
