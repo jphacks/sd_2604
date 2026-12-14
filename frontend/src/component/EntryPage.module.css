@@ -50,6 +50,17 @@
   font-size: 18px;
 }
 
+.entry-notice {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fff4e5;
+  color: #7a4b12;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
 .entry-note {
   margin: 0;
   color: #47615d;
@@ -71,6 +82,14 @@
 
 .entry-field__label {
   font-size: 18px;
+}
+
+.entry-field__hint {
+  margin: 0;
+  color: #47615d;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
 }
 
 .entry-field__input {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { MapApiClient } from '../component/MapApiClient'
+import { UnauthorizedError, type MapApiClient } from '../component/MapApiClient'
 import type { Destination, DestinationInput, MapState } from '../types/index'
 import { readRoomOwnerId, readRoomParticipant, writeRoomOwnerId } from '../utils/storage'
 
@@ -8,9 +8,11 @@ interface UseMapRoomParams {
   roomId?: string | null
   participantId?: string | null
   roomInfoMeetingTime?: string
+  /** この端末の鍵が使えなくなったとき（退室した・鍵を配る前のルームなど）。参加し直してもらう */
+  onSessionExpired?: () => void
 }
 
-export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTime }: UseMapRoomParams) {
+export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTime, onSessionExpired }: UseMapRoomParams) {
   const [mapState, setMapState] = useState<MapState | null>(null)
   const [connectionError, setConnectionError] = useState(false)
   const [isSavingDestination, setIsSavingDestination] = useState(false)
@@ -24,6 +26,7 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
   const [viewRevision, setViewRevision] = useState(0)
   const [isLeavingRoom, setIsLeavingRoom] = useState(false)
   const [leaveRoomError, setLeaveRoomError] = useState<string | null>(null)
+  const [isSessionExpired, setIsSessionExpired] = useState(false)
 
   const currentParticipantId = participantId ?? readRoomParticipant(roomId)?.id ?? null
   const persistedOwnerId = readRoomOwnerId(roomId)
@@ -42,18 +45,30 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
     }
   }, [roomId, mapState])
 
+  useEffect(() => {
+    if (isSessionExpired) onSessionExpired?.()
+  }, [isSessionExpired, onSessionExpired])
+
+  /** 鍵が使えないエラーなら、参加し直してもらう */
+  const expireSessionIfUnauthorized = (error: unknown): boolean => {
+    if (!(error instanceof UnauthorizedError)) return false
+    setIsSessionExpired(true)
+    return true
+  }
+
   const refreshMapState = useCallback(async () => {
     try {
       const nextState = await apiClient.getMapState(roomId)
       setMapState(nextState)
       setConnectionError(false)
-    } catch {
-      setConnectionError(true)
+    } catch (error) {
+      if (error instanceof UnauthorizedError) setIsSessionExpired(true)
+      else setConnectionError(true)
     }
   }, [apiClient, roomId])
 
   useEffect(() => {
-    if (isLeavingRoom) return
+    if (isLeavingRoom || isSessionExpired) return
     let disposed = false
 
     const runRefresh = async () => {
@@ -63,8 +78,10 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
           setMapState(nextState)
           setConnectionError(false)
         }
-      } catch {
-        if (!disposed) setConnectionError(true)
+      } catch (error) {
+        if (disposed) return
+        if (error instanceof UnauthorizedError) setIsSessionExpired(true)
+        else setConnectionError(true)
       }
     }
 
@@ -75,7 +92,7 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
       disposed = true
       window.clearInterval(intervalId)
     }
-  }, [apiClient, isLeavingRoom, roomId])
+  }, [apiClient, isLeavingRoom, isSessionExpired, roomId])
 
   const destination = previewDestination ?? mapState?.destination ?? null
   const meetingTime = roomInfoMeetingTime ?? mapState?.meetingTime ?? null
@@ -104,7 +121,8 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
       }))
       setViewRevision((revision) => revision + 1)
       return true
-    } catch {
+    } catch (error) {
+      if (expireSessionIfUnauthorized(error)) return false
       setDestinationSaveError('保存できませんでした。接続を確認して、もう一度お試しください。')
       return false
     } finally {
@@ -133,7 +151,8 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
       }))
       await refreshMapState()
       return true
-    } catch {
+    } catch (error) {
+      if (expireSessionIfUnauthorized(error)) return false
       setMeetingTimeSaveError('集合時刻を保存できませんでした。接続を確認してください。')
       return false
     } finally {
@@ -153,7 +172,8 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
     try {
       await apiClient.applyDelay(roomId, memberId, minutes)
       await refreshMapState()
-    } catch {
+    } catch (error) {
+      if (expireSessionIfUnauthorized(error)) return
       setMeetingTimeSaveError('遅延時間の更新に失敗しました。')
     }
   }

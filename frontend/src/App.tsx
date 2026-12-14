@@ -47,6 +47,7 @@ export default function App({ roomInfo, participant }: AppProps) {
     if (!roomId) return undefined
     return readRoomParticipant(roomId) ?? undefined
   })
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null)
 
   const handleRoomCreated = (newRoomId: string, newParticipant: { id: string; name: string }) => {
     setJoinedParticipant(newParticipant)
@@ -55,7 +56,17 @@ export default function App({ roomInfo, participant }: AppProps) {
   }
 
   const handleJoinSuccess = (newParticipant: { id: string; name: string }) => {
+    setSessionNotice(null)
     setJoinedParticipant(newParticipant)
+  }
+
+  // 鍵が使えなくなったら、この部屋の参加情報を消して、参加画面に戻す
+  const handleSessionExpired = () => {
+    if (roomId) {
+      clearRoomSession(roomId)
+    }
+    setSessionNotice('この端末の参加情報が使えなくなりました。もう一度参加してください。')
+    setJoinedParticipant(undefined)
   }
 
   const handleLeaveRoom = () => {
@@ -79,6 +90,7 @@ export default function App({ roomInfo, participant }: AppProps) {
         participant={joinedParticipant ?? participant ?? roomParticipant ?? undefined} 
         roomId={roomId} 
         onLeaveRoom={handleLeaveRoom}
+        onSessionExpired={handleSessionExpired}
       />
     )
   }
@@ -89,6 +101,7 @@ export default function App({ roomInfo, participant }: AppProps) {
       <JoinRoomPage 
         roomId={roomId} 
         apiClient={apiClient} 
+        notice={sessionNotice}
         onJoinSuccess={handleJoinSuccess} 
       />
     )
