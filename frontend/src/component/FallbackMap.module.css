@@ -1,0 +1,51 @@
+/* Leaflet の地図。z-index で重なりの範囲を閉じて、凡例やボタンより下に置く */
+.map {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background: #e7ece5;
+  font: inherit;
+}
+
+.picking .map {
+  cursor: crosshair;
+}
+
+/* 出典は小さく出して、左下の凡例と重ならないようにする */
+.map :global(.leaflet-control-attribution) {
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+/* マーカーの入れ物。Leaflet の既定の白い四角を消し、大きさを 0 にする */
+.icon {
+  border: 0;
+  background: none;
+}
+
+/* 中身の下端の真ん中を、地図上の点に合わせる */
+.anchor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate(-50%, -100%);
+}
+
+.hint {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  padding: 9px 13px;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgb(226 230 223 / 90%);
+  border-radius: 5px;
+  background: rgb(255 254 250 / 96%);
+  box-shadow: 0 3px 14px rgb(33 52 43 / 14%);
+  color: #263b33;
+  font-size: 12px;
+  font-weight: 650;
+  pointer-events: none;
+  white-space: nowrap;
+}
