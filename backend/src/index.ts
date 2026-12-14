@@ -1,12 +1,27 @@
+import { DurableObject } from 'cloudflare:workers';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 
 interface CloudflareBindings {
+  /** ルームごとの Durable Object（wrangler.jsonc の durable_objects） */
+  ROOMS: DurableObjectNamespace<RoomObject>;
+  /** Durable Objects に移す前にルームを保存していた KV。残っているルームを引き継ぐためだけに読む */
   meetpoint_rooms?: KVNamespace;
+  /** ルームの Durable Object の中で処理しているときだけ入る、そのルームのストレージ */
+  ROOM_STORAGE?: DurableObjectStorage;
 }
 
 const app = new Hono<{ Bindings: CloudflareBindings }>();
 app.use('*', cors());
+
+// ルームごとの API は、そのルームの Durable Object に回して 1 件ずつ順番に処理する（#35）。
+// ルーム全体を 1 つの KV のキーに読み書きしていたときは、同時に届いた位置の送信が互いの更新を上書きしていた。
+app.use('/api/rooms/*', async (c, next) => {
+  const roomId = c.req.path.split('/')[3];
+  if (c.env.ROOM_STORAGE || !roomId) return next();
+  if (!/^[\w-]+$/.test(roomId)) return c.json({ success: false, message: 'Room not found' }, 404);
+  return getRoomStub(c.env, roomId).fetch(c.req.raw);
+});
 
 app.get('/', (c) => c.text('Backend API is running!'));
 
@@ -43,9 +58,9 @@ interface Room {
 
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 const MIN_ROOM_GRACE_MS = 60 * 60 * 1000;
-const MIN_KV_TTL_SECONDS = 60;
 
-const roomsStore: Record<string, Room> = {};
+/** ルームの Durable Object のストレージで、ルームを保存するキー */
+const ROOM_STORAGE_KEY = 'room';
 
 function computeRoomExpiresAt(
   meetingTime: string | null | undefined,
@@ -86,33 +101,26 @@ function isRoomExpired(room: Room, nowMs: number = Date.now()): boolean {
   return expiresAtMs !== null && expiresAtMs <= nowMs;
 }
 
-async function getRoomById(roomId: string, env?: CloudflareBindings): Promise<Room | undefined> {
-  if (env?.meetpoint_rooms) {
-    const stored = await env.meetpoint_rooms.get(`room:${roomId}`);
-    if (!stored) {
-      return undefined;
-    }
+function getRoomStub(env: CloudflareBindings, roomId: string) {
+  return env.ROOMS.get(env.ROOMS.idFromName(roomId));
+}
 
-    const room = JSON.parse(stored) as Room;
-    if (isRoomExpired(room)) {
-      delete roomsStore[roomId];
-      await env.meetpoint_rooms.delete(`room:${roomId}`);
-      return undefined;
-    }
-
-    return room;
+async function getRoomById(roomId: string, env: CloudflareBindings): Promise<Room | undefined> {
+  if (!env.ROOM_STORAGE) {
+    // Worker で処理しているとき（ルームを作るときの ID の重複確認）は、そのルームの Durable Object に聞く
+    return getRoomStub(env, roomId).getRoom(roomId);
   }
 
-  const localRoom = roomsStore[roomId];
-  if (localRoom && isRoomExpired(localRoom)) {
-    delete roomsStore[roomId];
+  const room = await env.ROOM_STORAGE.get<Room>(ROOM_STORAGE_KEY);
+  if (room && isRoomExpired(room)) {
+    await env.ROOM_STORAGE.deleteAll();
     return undefined;
   }
 
-  return localRoom;
+  return room;
 }
 
-async function saveRoom(room: Room, env?: CloudflareBindings): Promise<void> {
+async function saveRoom(room: Room, env: CloudflareBindings): Promise<void> {
   const nowMs = Date.now();
   let expiresAtMs = getEffectiveExpiresAtMs(room);
   if (expiresAtMs === null) {
@@ -120,29 +128,27 @@ async function saveRoom(room: Room, env?: CloudflareBindings): Promise<void> {
     expiresAtMs = Date.parse(room.expiresAt);
   }
 
-  if (expiresAtMs <= nowMs) {
-    delete roomsStore[room.id];
-    if (env?.meetpoint_rooms) {
-      await env.meetpoint_rooms.delete(`room:${room.id}`);
-    }
+  if (!env.ROOM_STORAGE) {
+    // Worker で処理しているとき（ルームを作るとき）は、そのルームの Durable Object に保存してもらう
+    await getRoomStub(env, room.id).putRoom(room);
     return;
   }
 
-  roomsStore[room.id] = room;
+  if (expiresAtMs <= nowMs) {
+    await deleteRoom(env);
+    return;
+  }
 
-  if (env?.meetpoint_rooms) {
-    const remainingSeconds = Math.ceil((expiresAtMs - nowMs) / 1000);
-    const expirationTtl = Math.max(MIN_KV_TTL_SECONDS, remainingSeconds);
-    await env.meetpoint_rooms.put(`room:${room.id}`, JSON.stringify(room), { expirationTtl });
+  await env.ROOM_STORAGE.put(ROOM_STORAGE_KEY, room);
+  // 期限が来たら alarm() でルームを消す。期限が変わったときだけ付け直す
+  if ((await env.ROOM_STORAGE.getAlarm()) !== expiresAtMs) {
+    await env.ROOM_STORAGE.setAlarm(expiresAtMs);
   }
 }
 
-async function deleteRoom(roomId: string, env?: CloudflareBindings): Promise<void> {
-  delete roomsStore[roomId];
-
-  if (env?.meetpoint_rooms) {
-    await env.meetpoint_rooms.delete(`room:${roomId}`);
-  }
+async function deleteRoom(env: CloudflareBindings): Promise<void> {
+  // compatibility_date が 2026-02-24 以降なので、deleteAll() で alarm も消える
+  await env.ROOM_STORAGE?.deleteAll();
 }
 
 function getDistanceMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -213,7 +219,6 @@ app.post('/api/rooms', async (c) => {
       members: { [ownerId]: ownerMember },
     };
 
-    roomsStore[roomId] = newRoom;
     await saveRoom(newRoom, c.env);
     return c.json({ success: true, roomId, room: newRoom });
   } catch {
@@ -301,7 +306,7 @@ app.post('/api/rooms/:roomId/leave', async (c) => {
   const remainingMembers = Object.values(room.members);
 
   if (remainingMembers.length === 0) {
-    await deleteRoom(roomId, c.env);
+    await deleteRoom(c.env);
     return c.json({
       success: true,
       roomDeleted: true,
@@ -501,5 +506,69 @@ app.get('/api/rooms/:roomId/map-state', async (c) => {
     members: Object.values(room.members),
   });
 });
+
+/**
+ * ルーム 1 つ分の状態を持つ Durable Object。ルーム ID ごとに 1 つ（`idFromName(roomId)`）。
+ * ルームへの API は Worker からここに回ってきて、1 件ずつ順番に処理する。
+ */
+export class RoomObject extends DurableObject<CloudflareBindings> {
+  /** このインスタンスで、KV からの引き継ぎをもう確かめたか */
+  private checkedKv = false;
+
+  private get roomEnv(): CloudflareBindings {
+    return { ...this.env, ROOM_STORAGE: this.ctx.storage };
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    // 処理が終わるまで、次のリクエストを入れない。ルームを読んでから書くまでの間に、ほかの更新が割り込まないように
+    return this.ctx.blockConcurrencyWhile(async () => {
+      await this.takeOverRoomFromKv(new URL(request.url).pathname.split('/')[3]);
+      return app.fetch(request, this.roomEnv);
+    });
+  }
+
+  /** ルームを作るときの ID の重複確認 */
+  async getRoom(roomId: string): Promise<Room | undefined> {
+    return getRoomById(roomId, this.roomEnv);
+  }
+
+  /** 作ったルームを保存する */
+  async putRoom(room: Room): Promise<void> {
+    await saveRoom(room, this.roomEnv);
+  }
+
+  /** 期限が来たら、ルームを消す */
+  async alarm(): Promise<void> {
+    const room = await this.ctx.storage.get<Room>(ROOM_STORAGE_KEY);
+    if (room && !isRoomExpired(room)) {
+      // 期限が延びていたら、消さずに延びた期限で付け直す
+      await saveRoom(room, this.roomEnv);
+      return;
+    }
+    await deleteRoom(this.roomEnv);
+  }
+
+  /**
+   * Durable Objects に移す前に KV に保存したルームを、最初に開かれたときに引き継ぐ。
+   * KV のルームは期限（集合時刻の 24 時間後など）が来ると KV から自動で消える。移行前に作ったルームの期限が
+   * すべて過ぎたら、この処理と wrangler.jsonc の kv_namespaces は消してよい。
+   */
+  private async takeOverRoomFromKv(roomId: string | undefined): Promise<void> {
+    if (this.checkedKv || !roomId || !this.env.meetpoint_rooms) return;
+    try {
+      if (!(await this.ctx.storage.get(ROOM_STORAGE_KEY))) {
+        const stored = await this.env.meetpoint_rooms.get(`room:${roomId}`);
+        if (stored) {
+          await saveRoom(JSON.parse(stored) as Room, this.roomEnv);
+          await this.env.meetpoint_rooms.delete(`room:${roomId}`);
+        }
+      }
+      this.checkedKv = true;
+    } catch (error) {
+      // 引き継げなくても、このリクエストは続ける（次のリクエストでもう一度試す）
+      console.error('Failed to take over the room from KV', error);
+    }
+  }
+}
 
 export default app;
