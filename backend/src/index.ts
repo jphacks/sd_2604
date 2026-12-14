@@ -20,7 +20,10 @@ app.use('/api/rooms/*', async (c, next) => {
   const roomId = c.req.path.split('/')[3];
   if (c.env.ROOM_STORAGE || !roomId) return next();
   if (!/^[\w-]+$/.test(roomId)) return c.json({ success: false, message: 'Room not found' }, 404);
-  return getRoomStub(c.env, roomId).fetch(c.req.raw);
+  // 体（body）は読み切ってから渡す。流したまま渡すと、Durable Object が体を読まずに返したとき（ないルームへの PUT など）に、
+  // 返したあとで残りを読もうとして「Can't read from request stream after response has been sent」になる
+  const body = c.req.method === 'GET' || c.req.method === 'HEAD' ? null : await c.req.raw.arrayBuffer();
+  return getRoomStub(c.env, roomId).fetch(new Request(c.req.raw, { body }));
 });
 
 app.get('/', (c) => c.text('Backend API is running!'));
