@@ -1,4 +1,5 @@
 import type { Destination, LocationSyncPayload } from '../types/index'
+import { ARRIVAL_RADIUS_METRES } from '../utils/arrival'
 
 interface PositionSample {
   latitude: number
@@ -88,7 +89,8 @@ export class MemberLocationService {
     const speed = this.updatePace(sample)
     const paceForEta = speed ?? DEFAULT_WALKING_PACE_METRES_PER_SECOND
     const paceIsEstimated = !this.hasMeasuredPace
-    const etaMinutes = distanceMetres <= 20
+    // 到着の半径の内側は、到着予定 0 分にする（サーバーの到着の判定と揃える）
+    const etaMinutes = distanceMetres <= ARRIVAL_RADIUS_METRES
       ? 0
       : Math.ceil(distanceMetres / paceForEta / 60)
     const locationJammed = jamOutsidePrivacyRadius && distanceMetres > PRIVACY_RADIUS_METRES
