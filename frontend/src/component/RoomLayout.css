@@ -165,6 +165,8 @@
   min-width: 0;
   min-height: 0;
   grid-template-columns: minmax(0, 1fr) minmax(320px, 37%);
+  /* メンバーが多くても行が伸びないようにする。伸びると地図の下（凡例・ズームのボタン）が下のバーに隠れる（#67） */
+  grid-template-rows: minmax(0, 1fr);
   gap: 12px;
   padding: 12px 18px;
 }
@@ -197,10 +199,11 @@
   right: 12px;
 }
 
+/* 凡例は地図の左上に置く。下に置くと、地図の幅が狭いときに開いた状態で出る出典の表示と重なる（#67） */
 .map-legend {
   position: absolute;
   z-index: 2;
-  bottom: 12px;
+  top: 12px;
   left: 12px;
   display: flex;
   min-height: 32px;
@@ -265,7 +268,8 @@
 
   .room-workspace {
     display: flex;
-    flex: 1;
+    /* 中身の高さより縮めない。縮むとメンバーの一覧がはみ出して、下のバーと重なる（#67） */
+    flex: 1 0 auto;
     flex-direction: column;
     gap: 0;
     padding: 0;
@@ -285,8 +289,14 @@
     min-height: 140px;
   }
 
+  /* 下のバー（位置の共有・退室）は、スクロールしても画面の下に出しておく */
+  .room-feature-slot {
+    position: sticky;
+    bottom: 0;
+  }
+
   .map-legend {
-    bottom: 8px;
+    top: 8px;
     left: 8px;
     padding: 4px 7px;
     font-size: 9px;
@@ -320,6 +330,13 @@
   .room-header__inner {
     width: 100%;
     align-items: flex-end;
+  }
+
+  /* メンバーの欄は、入りきらない分を欄の中でスクロールする */
+  .room-member-status {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
   }
 
   .room-header__bottom {
