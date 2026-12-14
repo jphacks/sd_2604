@@ -11,6 +11,7 @@ const KEYS = {
   roomParticipant: (roomId: string) => `meetpoint.room-participant.${roomId}`,
   roomOwner: (roomId: string) => `meetpoint.room-owner.${roomId}`,
   roomKey: (roomId: string) => `meetpoint.room-key.${roomId}`,
+  roomPassword: (roomId: string) => `meetpoint.room-password.${roomId}`,
 } as const
 
 // 端末ごとのidを取得or生成
@@ -86,12 +87,28 @@ export function writeRoomMemberKey(roomId: string, memberKey: string | null | un
   window.localStorage.setItem(KEYS.roomKey(roomId), memberKey.trim())
 }
 
+// この端末で入力した部屋のパスワード（#77）。サーバーにはハッシュしかないので、招待の文面に入れるために覚えておく
+export function readRoomPassword(roomId: string | null | undefined): string | null {
+  if (!roomId || typeof window === 'undefined') return null
+  return window.localStorage.getItem(KEYS.roomPassword(roomId)) || null
+}
+
+export function writeRoomPassword(roomId: string, password: string | null | undefined): void {
+  if (typeof window === 'undefined') return
+  if (!password) {
+    window.localStorage.removeItem(KEYS.roomPassword(roomId))
+    return
+  }
+  window.localStorage.setItem(KEYS.roomPassword(roomId), password)
+}
+
 // 退室時にルーム固有の永続化情報を削除
 export function clearRoomSession(roomId: string | null | undefined): void {
   if (!roomId || typeof window === 'undefined') return
   window.localStorage.removeItem(KEYS.roomParticipant(roomId))
   window.localStorage.removeItem(KEYS.roomOwner(roomId))
   window.localStorage.removeItem(KEYS.roomKey(roomId))
+  window.localStorage.removeItem(KEYS.roomPassword(roomId))
   if (window.localStorage.getItem(KEYS.LAST_ROOM_ID) === roomId) {
     window.localStorage.removeItem(KEYS.LAST_ROOM_ID)
   }

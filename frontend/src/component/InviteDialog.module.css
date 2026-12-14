@@ -1,0 +1,144 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(26 36 32 / 48%);
+  backdrop-filter: blur(2px);
+}
+
+.dialog {
+  width: min(100%, 420px);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 20px;
+  border: 1px solid #dfe5dd;
+  border-radius: 12px;
+  background: #fffefa;
+  box-shadow: 0 14px 36px rgb(26 36 32 / 22%);
+}
+
+.title {
+  margin: 0 0 8px;
+  color: #23282b;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.description {
+  margin: 0;
+  color: #52665d;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.text {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #cfd8d2;
+  border-radius: 8px;
+  background: #f7f9f7;
+  color: #22352f;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* タップ 1 回で全体を選べるようにして、コピーできなかったときに手で写しやすくする */
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: #33463e;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.option input {
+  width: 18px;
+  height: 18px;
+  accent-color: #2a6052;
+}
+
+.note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff4e5;
+  color: #7a4b12;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.primaryButton,
+.secondaryButton,
+.closeButton {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.primaryButton {
+  border: 1px solid #224f43;
+  background: #2a6052;
+  color: #fffefa;
+}
+
+.primaryButton:hover {
+  background: #224f43;
+}
+
+.secondaryButton {
+  border: 1px solid #cfd8d2;
+  background: #f7f9f7;
+  color: #22352f;
+}
+
+.secondaryButton:hover {
+  background: #ebf0ed;
+}
+
+.closeButton {
+  grid-column: 1 / -1;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #52665d;
+}
+
+.closeButton:hover {
+  background: #f0f3ee;
+}
+
+.error {
+  margin: 10px 0 0;
+  color: #b64231;
+  font-size: 12.5px;
+  line-height: 1.5;
+}

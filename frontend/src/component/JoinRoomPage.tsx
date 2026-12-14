@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
-import { getDeviceId, getStoredParticipantName, readRoomOwnerId, writeRoomMemberKey, writeRoomOwnerId, writeRoomParticipant } from '../utils/storage'
+import { getDeviceId, getStoredParticipantName, readRoomOwnerId, writeRoomMemberKey, writeRoomOwnerId, writeRoomParticipant, writeRoomPassword } from '../utils/storage'
 import styles from './EntryPage.module.css'
 import { JoinRoomError, type JoinRoomErrorCode, type MapApiClient } from './MapApiClient'
 
@@ -77,6 +77,8 @@ export default function JoinRoomPage({ roomId, apiClient, notice, previousUserId
         window.localStorage.setItem('meetpoint-last-room-id', roomId)
         writeRoomParticipant(roomId, roomParticipant)
         writeRoomMemberKey(roomId, joined.memberKey)
+        // 招待の文面に入れられるよう、通ったパスワードを覚えておく
+        if (trimmedPassword) writeRoomPassword(roomId, trimmedPassword)
         if (persistedOwnerId) {
           writeRoomOwnerId(roomId, persistedOwnerId)
         }
