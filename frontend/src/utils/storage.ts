@@ -12,22 +12,24 @@ const KEYS = {
   roomOwner: (roomId: string) => `meetpoint.room-owner.${roomId}`,
 } as const
 
+// 端末の ID は 32 桁の 16 進数の乱数
+const DEVICE_ID_PATTERN = /^[0-9a-f]{32}$/
+
+function createRandomId(): string {
+  // crypto.randomUUID() は https か localhost でしか使えないので、どこでも使える getRandomValues で作る
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 // 端末ごとのidを取得or生成
 export function getDeviceId(): string {
   if (typeof window === 'undefined') return 'unknown-device'
 
-  const existing = window.localStorage.getItem(KEYS.DEVICE_ID)
-  if (existing?.trim()) return existing
+  // 前はユーザーエージェントなどから作っていて、端末ごとに別の値になるとは限らなかった。その形の ID は作り直す
+  const existing = window.localStorage.getItem(KEYS.DEVICE_ID)?.trim()
+  if (existing && DEVICE_ID_PATTERN.test(existing)) return existing
 
-  const fingerprint = [
-    window.navigator.userAgent,
-    window.navigator.language,
-    window.screen.width,
-    window.screen.height,
-    window.screen.colorDepth,
-  ].join('|')
-
-  const next = btoa(fingerprint).replace(/[^a-zA-Z0-9]/g, '').slice(0, 32) || `device-${Date.now()}`
+  const next = createRandomId()
   window.localStorage.setItem(KEYS.DEVICE_ID, next)
   return next
 }
