@@ -40,11 +40,15 @@ interface Room {
   meetingTime: string | null;
   createdAt?: string;
   expiresAt?: string;
+  /** 参加者（2 人以上）が初めて全員到着した時刻。この後、全員が離れても消さない */
+  gatheredAt?: string | null;
   members: Record<string, MemberStatus>;
 }
 
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 const MIN_ROOM_GRACE_MS = 60 * 60 * 1000;
+/** 全員がそろってから、この時間がたったらルームを消す（集合時刻から 24 時間より早ければ、こちらが先） */
+const GATHERED_ROOM_TTL_MS = 60 * 60 * 1000;
 const MIN_KV_TTL_SECONDS = 60;
 
 /** 目的地からこの距離以内に入ったら到着とする（GPS の誤差を見込む）。フロントの ARRIVAL_RADIUS_METRES と同じ値 */
@@ -58,15 +62,20 @@ function computeRoomExpiresAt(
   meetingTime: string | null | undefined,
   createdAt?: string,
   nowMs: number = Date.now(),
+  gatheredAt?: string | null,
 ): string {
   const meetingMs = meetingTime ? Date.parse(meetingTime) : Number.NaN;
-  if (Number.isFinite(meetingMs)) {
-    return new Date(Math.max(meetingMs + ROOM_TTL_MS, nowMs + MIN_ROOM_GRACE_MS)).toISOString();
-  }
-
   const createdMs = createdAt ? Date.parse(createdAt) : Number.NaN;
-  const baseMs = Number.isFinite(createdMs) ? createdMs : nowMs;
-  return new Date(Math.max(baseMs + ROOM_TTL_MS, nowMs + MIN_ROOM_GRACE_MS)).toISOString();
+  const baseMs = Number.isFinite(meetingMs)
+    ? meetingMs
+    : Number.isFinite(createdMs) ? createdMs : nowMs;
+  const expiresMs = Math.max(baseMs + ROOM_TTL_MS, nowMs + MIN_ROOM_GRACE_MS);
+
+  // 全員がそろったルームは、そろってから 1 時間で消す（集合時刻を変えても、この上限は残す）
+  const gatheredMs = gatheredAt ? Date.parse(gatheredAt) : Number.NaN;
+  return new Date(
+    Number.isFinite(gatheredMs) ? Math.min(expiresMs, gatheredMs + GATHERED_ROOM_TTL_MS) : expiresMs,
+  ).toISOString();
 }
 
 function getEffectiveExpiresAtMs(room: Room): number | null {
@@ -123,7 +132,7 @@ async function saveRoom(room: Room, env?: CloudflareBindings): Promise<void> {
   const nowMs = Date.now();
   let expiresAtMs = getEffectiveExpiresAtMs(room);
   if (expiresAtMs === null) {
-    room.expiresAt = computeRoomExpiresAt(room.meetingTime, room.createdAt, nowMs);
+    room.expiresAt = computeRoomExpiresAt(room.meetingTime, room.createdAt, nowMs, room.gatheredAt);
     expiresAtMs = Date.parse(room.expiresAt);
   }
 
@@ -404,6 +413,14 @@ app.post('/api/rooms/:roomId/sync', async (c) => {
     arrivedAt: arrived ? current.arrivedAt ?? nowIso : null,
     updatedAt: nowIso,
   };
+
+  // 2 人以上の参加者が初めて全員到着したら、その 1 時間後にルームを消す（#40）。一人だけのルームは、
+  // あとから来る人がいるかもしれないので対象にしない。
+  const members = Object.values(room.members);
+  if (!room.gatheredAt && members.length >= 2 && members.every((member) => member.status === 'arrived')) {
+    room.gatheredAt = nowIso;
+    room.expiresAt = computeRoomExpiresAt(room.meetingTime, room.createdAt, Date.now(), room.gatheredAt);
+  }
   await saveRoom(room, c.env);
 
   return c.json({
@@ -496,7 +513,7 @@ app.put('/api/rooms/:roomId/meeting-time', async (c) => {
 
   if (body.meetingTime === null) {
     room.meetingTime = null;
-    room.expiresAt = computeRoomExpiresAt(null, room.createdAt);
+    room.expiresAt = computeRoomExpiresAt(null, room.createdAt, Date.now(), room.gatheredAt);
     await saveRoom(room, c.env);
     return c.json({ success: true, meetingTime: null, room: { ...room, members: Object.values(room.members) } });
   }
@@ -506,7 +523,7 @@ app.put('/api/rooms/:roomId/meeting-time', async (c) => {
   }
 
   room.meetingTime = new Date(body.meetingTime).toISOString();
-  room.expiresAt = computeRoomExpiresAt(room.meetingTime, room.createdAt);
+  room.expiresAt = computeRoomExpiresAt(room.meetingTime, room.createdAt, Date.now(), room.gatheredAt);
   await saveRoom(room, c.env);
   return c.json({ success: true, meetingTime: room.meetingTime, room: { ...room, members: Object.values(room.members) } });
 });
