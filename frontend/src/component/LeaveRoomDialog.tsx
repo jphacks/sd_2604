@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import styles from './LeaveRoomDialog.module.css'
 
 interface LeaveRoomDialogProps {
@@ -41,7 +42,8 @@ export default function LeaveRoomDialog({
       ? 'オーナーが退室するため、権限は残っているメンバーへ引き継がれます。'
       : null
 
-  return (
+  // 部屋の画面の下の欄の中に置くと、ヘッダーや地図のボタンの下にもぐるので、body の直下に出す
+  return createPortal(
     <div
       className={styles.overlay}
       onClick={() => {
@@ -91,6 +93,7 @@ export default function LeaveRoomDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { usePlaceSearch } from '../hooks/usePlaceSearch'
 import type { Destination, DestinationInput } from '../types/index'
 import type { PlaceCandidate } from '../utils/geocoding'
@@ -18,6 +19,8 @@ interface DestinationSettingsProps {
   onPickingChange: (isPicking: boolean) => void
   onPreviewChange: (destination: Destination | null) => void
   onSave: (destination: DestinationInput) => Promise<boolean>
+  /** パネルを出す場所。地図に重ならないよう、地図の横（スマホでは地図の下）に置く */
+  panelHost: HTMLElement | null
 }
 
 function parseCoordinates(latitude: string, longitude: string): Destination | null {
@@ -44,6 +47,7 @@ export default function DestinationSettings({
   onPickingChange,
   onPreviewChange,
   onSave,
+  panelHost,
 }: DestinationSettingsProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [latitude, setLatitude] = useState('')
@@ -57,6 +61,15 @@ export default function DestinationSettings({
   const [formError, setFormError] = useState<string | null>(null)
   const { candidates, selected, isSearching, searchError, search, select, reset } = usePlaceSearch()
   const lastHandledPickVersion = useRef(0)
+  const panelRef = useRef<HTMLFormElement>(null)
+  const panelId = useId()
+
+  // パネルはボタンから離れた場所に出るので、開いたら見える所まで送り、キーボードでもそのまま操作を続けられるようにする
+  useEffect(() => {
+    if (!isOpen) return
+    panelRef.current?.focus({ preventScroll: true })
+    panelRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [isOpen])
 
   useEffect(() => {
     if (!isOpen || mapPickVersion <= lastHandledPickVersion.current || !mapPickedPoint) return
@@ -174,6 +187,7 @@ export default function DestinationSettings({
         ].filter(Boolean).join(' ')}
         type="button"
         aria-expanded={isOpen}
+        aria-controls={isOpen ? panelId : undefined}
         aria-label={isLocked ? 'オーナーのみ目的地を変更できます' : '目的地を再設定'}
         title={isLocked ? 'オーナーのみ目的地を変更できます' : '目的地を再設定'}
         disabled={isSaving || isLocked}
@@ -185,12 +199,19 @@ export default function DestinationSettings({
         </svg>
       </button>
 
-      {isOpen && (
-        <form className={styles['destination-settings__panel']} onSubmit={saveDestination}>
+      {isOpen && panelHost && createPortal(
+        <form
+          ref={panelRef}
+          id={panelId}
+          className={styles['destination-settings__panel']}
+          tabIndex={-1}
+          aria-labelledby={`${panelId}-title`}
+          onSubmit={saveDestination}
+        >
           <div className={styles['destination-settings__heading']}>
             <div>
               <p className={styles['destination-settings__eyebrow']}>DESTINATION</p>
-              <h2>目的地を再設定</h2>
+              <h2 id={`${panelId}-title`}>目的地を再設定</h2>
             </div>
             <button className={styles['destination-settings__close']} type="button" aria-label="閉じる" onClick={closeSettings}>
               ×
@@ -293,7 +314,8 @@ export default function DestinationSettings({
           >
             {isSaving ? '保存中...' : keepCoordinatesOnSave ? '位置はそのままで保存' : '目的地を保存'}
           </button>
-        </form>
+        </form>,
+        panelHost,
       )}
     </div>
   )
