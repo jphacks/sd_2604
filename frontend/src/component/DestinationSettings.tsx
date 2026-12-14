@@ -48,7 +48,9 @@ export default function DestinationSettings({
   const [isOpen, setIsOpen] = useState(false)
   const [latitude, setLatitude] = useState('')
   const [longitude, setLongitude] = useState('')
+  // 場所の欄。名前・住所のどちらでも検索でき、候補を選ぶとその名前（住所で選んだときは住所）になる
   const [landmarkName, setLandmarkName] = useState('')
+  // 目的地の住所。欄はなく、候補を選ぶとその住所になり、地図や数値で位置を決めると空になる（住所がわからないため）
   const [addressText, setAddressText] = useState('')
   // 今の座標がどの場所名に対応しているか。地図や数値で座標を決めたときは null (場所名はただのラベル)
   const [nameForCoordinates, setNameForCoordinates] = useState<string | null>(null)
@@ -64,6 +66,7 @@ export default function DestinationSettings({
     lastHandledPickVersion.current = mapPickVersion
     setLatitude(mapPickedPoint.lat.toFixed(6))
     setLongitude(mapPickedPoint.lng.toFixed(6))
+    setAddressText('')
     setNameForCoordinates(null)
     setKeepCoordinatesOnSave(false)
     select(null)
@@ -74,7 +77,7 @@ export default function DestinationSettings({
   const searchPlace = async (): Promise<void> => {
     setFormError(null)
     if (!landmarkName.trim()) {
-      setFormError('場所名を入力してください。')
+      setFormError('場所の名前か住所を入力してください。')
       return
     }
     await search(landmarkName, destination)
@@ -121,6 +124,7 @@ export default function DestinationSettings({
 
   const updateLatitude = (value: string) => {
     setLatitude(value)
+    setAddressText('')
     setNameForCoordinates(null)
     select(null)
     onPreviewChange(parseCoordinates(value, longitude))
@@ -128,6 +132,7 @@ export default function DestinationSettings({
 
   const updateLongitude = (value: string) => {
     setLongitude(value)
+    setAddressText('')
     setNameForCoordinates(null)
     select(null)
     onPreviewChange(parseCoordinates(latitude, value))
@@ -142,7 +147,7 @@ export default function DestinationSettings({
     if (!candidate || (isNameChanged && !keepCoordinatesOnSave)) {
       // 座標が未設定、または場所名だけ書き換えられた: 新しい場所名で検索して候補を選んでもらう
       if (!trimmedName) {
-        setFormError('場所名を入力するか、地図上で場所を選んでください。')
+        setFormError('場所の名前か住所を入力するか、地図上で場所を選んでください。')
         return
       }
       setFormError(null)
@@ -155,7 +160,8 @@ export default function DestinationSettings({
       lat: candidate.lat,
       lng: candidate.lng,
       name: trimmedName || destinationName || null,
-      address: addressText.trim() || destinationAddress || null,
+      // 空のまま送ると、サーバーは住所を消す（null だと前の住所が残る）
+      address: addressText.trim(),
     })
     if (!saved) return
 
@@ -198,14 +204,14 @@ export default function DestinationSettings({
           </div>
 
           <label className={styles['destination-settings__field']}>
-            場所名
+            場所
             <div className={styles['destination-settings__search-row']}>
               <input
                 type="text"
                 value={landmarkName}
                 onChange={(event) => updateLandmarkName(event.target.value)}
-                placeholder="仙台駅"
-                maxLength={60}
+                placeholder="駅名・お店の名前・住所"
+                maxLength={120}
               />
               <button
                 type="button"
@@ -230,17 +236,6 @@ export default function DestinationSettings({
             }
             onSelect={selectCandidate}
           />
-
-          <label className={styles['destination-settings__field']}>
-            住所・詳細
-            <input
-              type="text"
-              value={addressText}
-              onChange={(event) => setAddressText(event.target.value)}
-              placeholder="宮城県仙台市青葉区..."
-              maxLength={120}
-            />
-          </label>
 
           <button
             className={[

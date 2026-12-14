@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { formatPlaceLabel, getPlaceLabel } from '../utils/placeLabel'
 import './RoomLayout.css'
 
 function formatMeetingDate(value?: string): string {
@@ -14,6 +15,9 @@ function formatMeetingDate(value?: string): string {
 interface RoomLayoutProps {
   roomId?: string | null
   meetingTime?: string
+  /** 集合場所。名前があれば名前を主にして住所を添え、名前がなければ住所だけを出す */
+  destinationName?: string | null
+  destinationAddress?: string | null
   connectionLabel: string
   connectionError?: boolean
   meetingTimeControl?: ReactNode
@@ -26,6 +30,8 @@ interface RoomLayoutProps {
 export default function RoomLayout({
   roomId,
   meetingTime,
+  destinationName,
+  destinationAddress,
   connectionLabel,
   connectionError = false,
   meetingTimeControl,
@@ -35,6 +41,7 @@ export default function RoomLayout({
   children,
 }: RoomLayoutProps) {
   const [copied, setCopied] = useState(false)
+  const destinationLabel = getPlaceLabel(destinationName, destinationAddress)
 
   const handleCopyRoomUrl = async () => {
     try {
@@ -89,6 +96,18 @@ export default function RoomLayout({
               </div>
             </div>
           </div>
+
+          {destinationLabel && (
+            <p className="room-destination" title={formatPlaceLabel(destinationLabel)}>
+              <svg className="room-destination__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10Z" fill="currentColor" />
+                <circle cx="12" cy="11" r="2.5" fill="#fffefa" />
+              </svg>
+              <span className="room-destination__a11y-label">集合場所：</span>
+              <span className="room-destination__main">{destinationLabel.main}</span>
+              {destinationLabel.sub && <span className="room-destination__sub">{destinationLabel.sub}</span>}
+            </p>
+          )}
 
           <div className="room-header__bottom">
             {meetingTimeControl}

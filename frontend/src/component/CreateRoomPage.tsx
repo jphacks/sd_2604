@@ -24,8 +24,8 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
     if (typeof window === 'undefined') return ''
     return window.localStorage.getItem('meetpoint-creator-name') ?? ''
   })
+  // 集合場所の欄。駅名・お店の名前・住所のどれでも検索でき、候補を選ぶとその名前（住所で選んだときは住所）になる
   const [placeName, setPlaceName] = useState('仙台駅')
-  const [addressText, setAddressText] = useState('')
   const [meetingTime, setMeetingTime] = useState(createInitialMeetingTime)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -47,7 +47,7 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
   const handleSearchByPlaceName = async () => {
     setErrorMessage(null)
     if (!placeName.trim()) {
-      setErrorMessage('場所名を入力してください。')
+      setErrorMessage('集合場所を入力してください。')
       return
     }
 
@@ -57,7 +57,6 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
   const handleSelectCandidate = (candidate: PlaceCandidate) => {
     select(candidate)
     setPlaceName(candidate.name)
-    setAddressText(candidate.address)
     setErrorMessage(null)
   }
 
@@ -72,7 +71,7 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
     }
 
     if (!placeName.trim()) {
-      setErrorMessage('場所名を入力してください。')
+      setErrorMessage('集合場所を入力してください。')
       return
     }
 
@@ -93,7 +92,7 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
         targetLng: selected.lng,
         meetingTime: meetingTime || createInitialMeetingTime(),
         destinationName: placeName.trim(),
-        destinationAddress: addressText.trim() || selected.address || null,
+        destinationAddress: selected.address || null,
         ownerId,
         ownerName: trimmedCreatorName,
       })
@@ -138,12 +137,12 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
           </label>
 
           <label className={styles['entry-field']}>
-            <span className={styles['entry-field__label']}>場所名</span>
+            <span className={styles['entry-field__label']}>集合場所</span>
             <input
               className={styles['entry-field__input']}
               value={placeName}
               onChange={(event) => handlePlaceNameChange(event.target.value)}
-              placeholder="会津若松駅"
+              placeholder="駅名・お店の名前・住所"
             />
           </label>
 
@@ -163,16 +162,6 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
             hint={selected ? null : '候補から集合場所を選んでください。'}
             onSelect={handleSelectCandidate}
           />
-
-          <label className={styles['entry-field']}>
-            <span className={styles['entry-field__label']}>住所・詳細</span>
-            <input
-              className={styles['entry-field__input']}
-              value={addressText}
-              onChange={(event) => setAddressText(event.target.value)}
-              placeholder="福島県会津若松市駅前町1-2-3"
-            />
-          </label>
 
           <label className={styles['entry-field']}>
             <span className={styles['entry-field__label']}>集合日時</span>
