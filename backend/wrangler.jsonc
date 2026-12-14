@@ -3,6 +3,22 @@
 	"name": "backend",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-10-17",
+	// ルームごとの状態は Durable Object（src/index.ts の RoomObject）に持つ。無料プランでは SQLite 版だけが使える
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "ROOMS",
+				"class_name": "RoomObject"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": ["RoomObject"]
+		}
+	],
+	// Durable Objects に移す前に作ったルームを引き継ぐためだけに読む。KV のルームがすべて期限切れになったら消してよい
 	"kv_namespaces": [
 		{
 			"binding": "meetpoint_rooms",
