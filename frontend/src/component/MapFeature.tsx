@@ -60,6 +60,9 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
     roomInfoMeetingTime: roomInfo?.meetingTime
   })
 
+  // 目的地の設定パネルを出す場所（メンバーの状況の上）。地図に重ならないようにする
+  const [destinationPanelHost, setDestinationPanelHost] = useState<HTMLDivElement | null>(null)
+
   const handleOpenLeaveDialog = () => {
     clearLeaveRoomError()
     setIsLeaveDialogOpen(true)
@@ -108,6 +111,7 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
           onPickingChange={setIsPickingOnMap}
           onPreviewChange={setPreviewDestination}
           onSave={saveDestination}
+          panelHost={destinationPanelHost}
         />
       }
       map={
@@ -120,13 +124,16 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
         />
       }
       memberStatus={
-        <MemberStatusPanel
-          members={mapState?.members ?? []}
-          destination={destination}
-          meetingTime={meetingTime ?? undefined}
-          onAddDelay={handleAddDelay}
-          errorMessage={meetingTimeSaveError}
-        />
+        <>
+          <div ref={setDestinationPanelHost} />
+          <MemberStatusPanel
+            members={mapState?.members ?? []}
+            destination={destination}
+            meetingTime={meetingTime ?? undefined}
+            onAddDelay={handleAddDelay}
+            errorMessage={meetingTimeSaveError}
+          />
+        </>
       }
     >
       <MemberLocationSharing
