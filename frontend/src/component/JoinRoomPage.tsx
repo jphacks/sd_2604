@@ -8,6 +8,8 @@ interface JoinRoomPageProps {
   apiClient: MapApiClient
   /** 参加し直してもらうときに出す案内 */
   notice?: string | null
+  /** 前にこの部屋で使っていた ID。参加し直すときは、端末の ID ではなくこの ID を頼み、同じ参加者として戻る */
+  previousUserId?: string | null
   onJoinSuccess: (participant: { id: string; name: string }) => void
 }
 
@@ -18,7 +20,7 @@ const JOIN_ERROR_MESSAGES: Record<JoinRoomErrorCode, string> = {
   unknown: '部屋に参加できませんでした。URLを確認してもう一度お試しください。',
 }
 
-export default function JoinRoomPage({ roomId, apiClient, notice, onJoinSuccess }: JoinRoomPageProps) {
+export default function JoinRoomPage({ roomId, apiClient, notice, previousUserId, onJoinSuccess }: JoinRoomPageProps) {
   const [joinName, setJoinName] = useState(() => getStoredParticipantName('', roomId))
   const [password, setPassword] = useState('')
   const [requiresPassword, setRequiresPassword] = useState(false)
@@ -58,7 +60,7 @@ export default function JoinRoomPage({ roomId, apiClient, notice, onJoinSuccess 
 
     setIsJoining(true)
     try {
-      const participantId = getDeviceId()
+      const participantId = previousUserId ?? getDeviceId()
       const joined = await apiClient.joinRoom(roomId, {
         userId: participantId,
         userName: trimmedName,
