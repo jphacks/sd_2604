@@ -3,12 +3,14 @@ import '../App.css'
 import { useMapRoom } from '../hooks/useMapRoom'
 import DestinationMap from './DestinationMap'
 import DestinationSettings from './DestinationSettings'
+import InviteDialog from './InviteDialog'
 import LeaveRoomDialog from './LeaveRoomDialog'
 import type { MapApiClient } from './MapApiClient'
 import MeetingTimeSettings from './MeetingTimeSettings'
 import MemberLocationSharing from './MemberLocationSharing'
 import MemberStatusPanel from './MemberStatusPanel'
 import RoomLayout from './RoomLayout'
+import { readRoomPassword } from '../utils/storage'
 
 interface MapFeatureProps {
   apiClient: MapApiClient
@@ -29,6 +31,7 @@ interface MapFeatureProps {
 
 export default function MapFeature({ apiClient, participant, roomInfo, roomId, onLeaveRoom, onSessionExpired }: MapFeatureProps) {
   const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false)
+  const [isInviteOpen, setIsInviteOpen] = useState(false)
   const {
     mapState,
     connectionError,
@@ -88,6 +91,7 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
       meetingTime={meetingTime ?? undefined}
       connectionLabel={connectionError ? 'Disconnected' : mapState ? 'Active' : 'Connecting'}
       connectionError={connectionError}
+      onInvite={roomId ? () => setIsInviteOpen(true) : undefined}
       meetingTimeControl={
         <MeetingTimeSettings
           meetingTime={meetingTime}
@@ -150,6 +154,17 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
         onCancel={handleCancelLeaveDialog}
         onConfirm={() => void handleConfirmLeave()}
       />
+      {roomId && isInviteOpen && (
+        <InviteDialog
+          apiClient={apiClient}
+          roomId={roomId}
+          placeName={mapState?.destinationName ?? roomInfo?.meetingPlace ?? null}
+          placeAddress={mapState?.destinationAddress ?? null}
+          meetingTime={meetingTime}
+          password={readRoomPassword(roomId)}
+          onClose={() => setIsInviteOpen(false)}
+        />
+      )}
     </RoomLayout>
   )
 }

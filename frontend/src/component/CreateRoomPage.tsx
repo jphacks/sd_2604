@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useGrantedPosition } from '../hooks/useGrantedPosition'
 import { usePlaceSearch } from '../hooks/usePlaceSearch'
 import type { PlaceCandidate } from '../utils/geocoding'
-import { getDeviceId, writeRoomMemberKey, writeRoomOwnerId, writeRoomParticipant } from '../utils/storage'
+import { getDeviceId, writeRoomMemberKey, writeRoomOwnerId, writeRoomParticipant, writeRoomPassword } from '../utils/storage'
 import styles from './EntryPage.module.css'
 import type { MapApiClient } from './MapApiClient'
 import PlaceCandidateList from './PlaceCandidateList'
@@ -127,6 +127,7 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
         writeRoomParticipant(nextRoomId, roomParticipant)
         writeRoomOwnerId(nextRoomId, participantId)
         writeRoomMemberKey(nextRoomId, created.memberKey)
+        writeRoomPassword(nextRoomId, trimmedPassword || null)
       }
       
       onRoomCreated(nextRoomId, roomParticipant)

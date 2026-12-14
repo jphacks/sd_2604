@@ -21,6 +21,8 @@ interface RoomLayoutProps {
   memberStatus?: ReactNode
   mapControls?: ReactNode
   children?: ReactNode
+  /** ROOM ID を押したとき。渡さなければ、部屋の URL をコピーする */
+  onInvite?: () => void
 }
 
 export default function RoomLayout({
@@ -33,6 +35,7 @@ export default function RoomLayout({
   memberStatus,
   mapControls,
   children,
+  onInvite,
 }: RoomLayoutProps) {
   const [copied, setCopied] = useState(false)
 
@@ -69,9 +72,13 @@ export default function RoomLayout({
               <button
                 type="button"
                 className={`room-id-block${copied ? ' is-copied' : ''}`}
-                onClick={() => void handleCopyRoomUrl()}
-                title="タップして部屋のURLをコピー"
-                aria-label={roomId ? `部屋ID: ${roomId}。タップしてURLをコピー` : 'URLをコピー'}
+                onClick={onInvite ?? (() => void handleCopyRoomUrl())}
+                title={onInvite ? 'タップしてメンバーを招待' : 'タップして部屋のURLをコピー'}
+                aria-label={
+                  onInvite
+                    ? roomId ? `部屋ID: ${roomId}。タップしてメンバーを招待` : 'メンバーを招待'
+                    : roomId ? `部屋ID: ${roomId}。タップしてURLをコピー` : 'URLをコピー'
+                }
               >
                 <span className="room-id-block__label">
                   {copied ? 'COPIED URL!' : 'ROOM ID'}
