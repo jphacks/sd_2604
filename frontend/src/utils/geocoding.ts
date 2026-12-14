@@ -228,6 +228,10 @@ async function searchPhoton(
   url.searchParams.set('q', query)
   url.searchParams.set('limit', String(options.limit))
   url.searchParams.set('bbox', JAPAN_BBOX)
+  // 端末の言語（Accept-Language）によらず、その土地での名前（日本なら日本語）で返してもらう（#68）。
+  // 指定しないと、英語の端末や、日本語のあとに英語が続く設定（Chrome でよくある ja,en-US;q=0.9,en;q=0.8）では、
+  // 「Miyagi Prefecture」「Aoba Ward」のように英語で返ってくる
+  url.searchParams.set('lang', 'default')
   if (options.osmTag) url.searchParams.set('osm_tag', options.osmTag)
   if (near) {
     // 近さの優先付けに使うだけなので、外部に送る座標は約 1km の精度に丸める
