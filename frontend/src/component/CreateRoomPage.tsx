@@ -1,11 +1,15 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useGrantedPosition } from '../hooks/useGrantedPosition'
 import { usePlaceSearch } from '../hooks/usePlaceSearch'
 import type { PlaceCandidate } from '../utils/geocoding'
-import { getDeviceId, writeRoomOwnerId, writeRoomParticipant } from '../utils/storage'
+import { getDeviceId, writeRoomMemberKey, writeRoomOwnerId, writeRoomParticipant } from '../utils/storage'
 import styles from './EntryPage.module.css'
 import type { MapApiClient } from './MapApiClient'
 import PlaceCandidateList from './PlaceCandidateList'
+
+// サーバーと同じ決まり（backend/src/auth.ts）
+const PASSWORD_MIN_LENGTH = 4
+const PASSWORD_MAX_LENGTH = 64
 
 interface CreateRoomPageProps {
   apiClient: MapApiClient
@@ -27,6 +31,9 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
   const [placeName, setPlaceName] = useState('仙台駅')
   const [addressText, setAddressText] = useState('')
   const [meetingTime, setMeetingTime] = useState(createInitialMeetingTime)
+  const [password, setPassword] = useState('')
+  const passwordInputId = useId()
+  const passwordHintId = useId()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const near = useGrantedPosition()
@@ -76,6 +83,12 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
       return
     }
 
+    const trimmedPassword = password.trim()
+    if (trimmedPassword && trimmedPassword.length < PASSWORD_MIN_LENGTH) {
+      setErrorMessage(`パスワードは${PASSWORD_MIN_LENGTH}文字以上にしてください。`)
+      return
+    }
+
     if (!selected) {
       // 誤った場所で部屋を作らないよう、候補を選ぶまで作成しない
       const results = candidates.length > 0 ? candidates : await search(placeName, near)
@@ -96,6 +109,7 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
         destinationAddress: addressText.trim() || selected.address || null,
         ownerId,
         ownerName: trimmedCreatorName,
+        password: trimmedPassword || undefined,
       })
       const nextRoomId = created.roomId ?? created.room?.id
       if (!nextRoomId) {
@@ -103,13 +117,16 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
         return
       }
 
-      const roomParticipant = { id: ownerId, name: trimmedCreatorName }
+      // サーバーが決めた ID と、ルームの API に付ける鍵を覚えておく
+      const participantId = created.userId ?? ownerId
+      const roomParticipant = { id: participantId, name: trimmedCreatorName }
       if (typeof window !== 'undefined') {
         window.localStorage.setItem('meetpoint-creator-name', trimmedCreatorName)
         window.localStorage.setItem('meetpoint.participant-name', trimmedCreatorName)
         window.localStorage.setItem('meetpoint-last-room-id', nextRoomId)
         writeRoomParticipant(nextRoomId, roomParticipant)
-        writeRoomOwnerId(nextRoomId, ownerId)
+        writeRoomOwnerId(nextRoomId, participantId)
+        writeRoomMemberKey(nextRoomId, created.memberKey)
       }
       
       onRoomCreated(nextRoomId, roomParticipant)
@@ -183,6 +200,25 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
               onChange={(event) => setMeetingTime(event.target.value)}
             />
           </label>
+
+          <div className={styles['entry-field']}>
+            <label className={styles['entry-field__label']} htmlFor={passwordInputId}>パスワード（任意）</label>
+            <input
+              id={passwordInputId}
+              className={styles['entry-field__input']}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder={`${PASSWORD_MIN_LENGTH}文字以上`}
+              maxLength={PASSWORD_MAX_LENGTH}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              aria-describedby={passwordHintId}
+            />
+            <p id={passwordHintId} className={styles['entry-field__hint']}>
+              決めると、参加する人にこのパスワードを入力してもらいます。ほかで使っているパスワードは使わないでください。
+            </p>
+          </div>
 
           <p className={styles['entry-note']}>
             作成者の名前と集合時刻を入力し、集合場所は検索して候補から選んでください。

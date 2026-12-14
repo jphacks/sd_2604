@@ -23,9 +23,11 @@ interface MapFeatureProps {
   }
   roomId?: string | null
   onLeaveRoom?: () => void
+  /** この端末の鍵が使えなくなったとき。参加し直してもらう */
+  onSessionExpired?: () => void
 }
 
-export default function MapFeature({ apiClient, participant, roomInfo, roomId, onLeaveRoom }: MapFeatureProps) {
+export default function MapFeature({ apiClient, participant, roomInfo, roomId, onLeaveRoom, onSessionExpired }: MapFeatureProps) {
   const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false)
   const {
     mapState,
@@ -57,7 +59,8 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
     apiClient,
     roomId,
     participantId: participant?.id,
-    roomInfoMeetingTime: roomInfo?.meetingTime
+    roomInfoMeetingTime: roomInfo?.meetingTime,
+    onSessionExpired,
   })
 
   const handleOpenLeaveDialog = () => {
