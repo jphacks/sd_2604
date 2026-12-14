@@ -54,8 +54,12 @@ Reactに依存しない純粋な関数の置き場。
 
 ### データ構造
 - `Room` には `id`, `ownerId`, `title`, `targetName`, `targetLat`, `targetLng`, `meetingTime`, `members` を持つ。
-- `MemberStatus` には `id`, `name`, `delayMinutes`, `lat`, `lng`, `speed`, `etaMinutes`, `isWithin500m`, `status`, `updatedAt` などを持つ。
-- 位置情報の近接判定は 500m 閾値で行い、到着判定は 10m 以内を目安とする。
+- `MemberStatus` には `id`, `name`, `delayMinutes`, `lat`, `lng`, `speed`, `etaMinutes`, `isWithin500m`, `status`, `arrivedAt`, `updatedAt` などを持つ。
+- 位置情報の近接判定は 500m 閾値で行う。
+- 到着判定は `POST /api/rooms/:roomId/sync` だけで行い、フロントはその `status` と `arrivedAt` を表示する。
+  - ルームに保存した目的地から 50m 以内で到着とする。到着後は GPS のぶれで行き来しないよう、100m を超えて離れるまで到着のままにする。
+  - ジャミング中（目的地から 500m 以上離れていて、位置を格子の中心にぼかしている）は到着にしない。
+  - `arrivedAt` は最初に到着と判定した時刻で、集合時刻に間に合ったかの判定に使う。目的地を変えると、全員の到着を取り消す。
 
 ### 実装ルール
 - API の追加や変更を行うときは、エンドポイント名・レスポンス形式・バリデーション・保存先をセットで整える。
