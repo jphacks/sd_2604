@@ -5,6 +5,7 @@ import { useRef, type MouseEvent as ReactMouseEvent } from 'react'
 import type { MapRef } from 'react-map-gl/maplibre'
 import Map, { Layer, Marker, NavigationControl, Source } from 'react-map-gl/maplibre'
 import type { Destination, MapState, MemberStatus } from '../types/index'
+import { isArrived } from '../utils/arrival'
 import { formatBearing, formatDistance, getStraightLineDistanceMetres } from '../utils/mapMath'
 import styles from './DestinationMap.module.css'
 
@@ -31,9 +32,13 @@ export default function DestinationMap({
     lastY: number
     moved: boolean
   } | null>(null)
+  // 着いた人は、GPS の誤差で道の真ん中などに出てしまうので、測った位置ではなく目的地のピンの下にまとめて出す（#38）。
+  // 到着はルームに保存した目的地で判定しているので、目的地を選び直している途中のプレビューではなく、保存した目的地に出す。
+  const arrivalPoint = state?.destination ?? null
+  const arrivedMembers = arrivalPoint ? (state?.members ?? []).filter(isArrived) : []
   const visibleMembers = (state?.members ?? []).filter(
     (member): member is MemberStatus & { lat: number; lng: number } =>
-      member.lat !== null && member.lng !== null,
+      member.lat !== null && member.lng !== null && !(arrivalPoint && isArrived(member)),
   )
 
   const radiusCoordinates = destination ? Array.from({ length: 65 }, (_, index) => {
@@ -133,6 +138,26 @@ export default function DestinationMap({
           ].filter(Boolean).join(' ')} aria-label="目的地">
             <span className={styles['map-marker__label']}>目的地</span>
             <span className={styles['map-marker__pin']} />
+          </div>
+        </Marker>
+      )}
+      {arrivalPoint && arrivedMembers.length > 0 && (
+        <Marker longitude={arrivalPoint.lng} latitude={arrivalPoint.lat} anchor="top" offset={[0, 6]}>
+          <div className={[
+            styles['arrived-group'],
+            isPickingOnMap && styles['map-marker--transparent'],
+          ].filter(Boolean).join(' ')}>
+            <span className={styles['arrived-group__title']}>到着済み</span>
+            <span className={styles['arrived-group__members']}>
+              {arrivedMembers.map((member) => (
+                <span key={member.id} className={styles['arrived-group__member']}>
+                  <span className={styles['arrived-group__avatar']} aria-hidden="true">
+                    {member.name.slice(0, 1)}
+                  </span>
+                  {member.name}
+                </span>
+              ))}
+            </span>
           </div>
         </Marker>
       )}
