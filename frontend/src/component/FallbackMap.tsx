@@ -3,6 +3,7 @@ import 'leaflet/dist/leaflet.css'
 import { useEffect, useRef } from 'react'
 import type { Destination, MemberStatus } from '../types/index'
 import { formatBearing, formatDistance, getStraightLineDistanceMetres } from '../utils/mapMath'
+import { isWellInside } from '../utils/mapViewport'
 import type { DestinationMapProps } from './DestinationMap'
 import mapStyles from './DestinationMap.module.css'
 import styles from './FallbackMap.module.css'
@@ -115,6 +116,18 @@ export default function FallbackMap({ state, destination, isPickingOnMap, viewRe
     const center = latestRef.current.destination
     mapRef.current?.setView(center ? [center.lat, center.lng] : DEFAULT_CENTER, DEFAULT_ZOOM, { animate: false })
   }, [savedLat, savedLng, viewRevision])
+
+  // 目的地（選んでいる候補を含む）が地図の外に出たら、そこへ地図を動かす。地図の中にあれば動かさない（DestinationMap と同じ。#83）
+  const destinationLat = destination?.lat
+  const destinationLng = destination?.lng
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || destinationLat === undefined || destinationLng === undefined) return
+    const { x, y } = map.latLngToContainerPoint([destinationLat, destinationLng])
+    const { x: width, y: height } = map.getSize()
+    if (isWellInside(x, y, width, height)) return
+    map.panTo([destinationLat, destinationLng])
+  }, [destinationLat, destinationLng])
 
   // 目的地・円・参加者を描き直す
   useEffect(() => {

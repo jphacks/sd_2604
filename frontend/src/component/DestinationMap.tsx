@@ -1,11 +1,12 @@
 import { setWorkerUrl } from 'maplibre-gl'
 import mapLibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { useRef, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
 import type { MapRef } from 'react-map-gl/maplibre'
 import Map, { Layer, Marker, NavigationControl, Source } from 'react-map-gl/maplibre'
 import type { Destination, MapState, MemberStatus } from '../types/index'
 import { formatBearing, formatDistance, getStraightLineDistanceMetres } from '../utils/mapMath'
+import { isWellInside } from '../utils/mapViewport'
 import styles from './DestinationMap.module.css'
 
 setWorkerUrl(mapLibreWorkerUrl)
@@ -55,6 +56,18 @@ export default function DestinationMap({
       coordinates: [radiusCoordinates],
     },
   } : null
+
+  // 目的地（選んでいる候補を含む）が地図の外に出たら、そこへ地図を動かす。地図の中にあれば動かさない（#83）
+  const destinationLat = destination?.lat
+  const destinationLng = destination?.lng
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || destinationLat === undefined || destinationLng === undefined) return
+    const { x, y } = map.project([destinationLng, destinationLat])
+    const { clientWidth: width, clientHeight: height } = map.getContainer()
+    if (isWellInside(x, y, width, height)) return
+    map.flyTo({ center: [destinationLng, destinationLat] })
+  }, [destinationLat, destinationLng])
 
   const handlePickMouseDown = (event: ReactMouseEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return
