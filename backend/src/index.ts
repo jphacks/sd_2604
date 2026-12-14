@@ -1,6 +1,20 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  clearPasswordFailures,
+  createMemberKey,
+  findMemberIdByKey,
+  hashMemberKey,
+  hashPassword,
+  isPasswordLocked,
+  readBearerKey,
+  recordPasswordFailure,
+  verifyPassword,
+  type PasswordHash,
+} from './auth';
 
 interface CloudflareBindings {
   /** ルームごとの Durable Object（wrangler.jsonc の durable_objects） */
@@ -11,7 +25,10 @@ interface CloudflareBindings {
   ROOM_STORAGE?: DurableObjectStorage;
 }
 
-const app = new Hono<{ Bindings: CloudflareBindings }>();
+/** 鍵で確かめた、リクエストを送った参加者の ID（参加者だけが使える API で入る） */
+type AppVariables = { memberId: string };
+
+const app = new Hono<{ Bindings: CloudflareBindings; Variables: AppVariables }>();
 app.use('*', cors());
 
 // ルームごとの API は、そのルームの Durable Object に回して 1 件ずつ順番に処理する（#35）。
@@ -24,6 +41,21 @@ app.use('/api/rooms/*', async (c, next) => {
   // 返したあとで残りを読もうとして「Can't read from request stream after response has been sent」になる
   const body = c.req.method === 'GET' || c.req.method === 'HEAD' ? null : await c.req.raw.arrayBuffer();
   return getRoomStub(c.env, roomId).fetch(new Request(c.req.raw, { body }));
+});
+
+// 参加者だけが使える API（地図の取得・位置の送信・オーナーの操作など）は、参加したときに渡した鍵で、
+// 誰が送ったかを確かめる。体（body）に書かれた userId は信じない（#56）
+const MEMBER_ACTIONS = new Set(['map-state', 'sync', 'delay', 'leave', 'destination', 'meeting-time']);
+app.use('/api/rooms/:roomId/:action', async (c, next) => {
+  if (!c.env.ROOM_STORAGE || !MEMBER_ACTIONS.has(c.req.param('action'))) return next();
+  const room = await getRoomById(c.req.param('roomId'), c.env);
+  if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
+  const memberId = await findMemberIdByKey(room.memberKeys, readBearerKey(c.req.header('Authorization')));
+  if (!memberId || !room.members[memberId]) {
+    return c.json({ success: false, error: 'unauthorized', message: 'Join the room first' }, 401);
+  }
+  c.set('memberId', memberId);
+  return next();
 });
 
 app.get('/', (c) => c.text('Backend API is running!'));
@@ -57,6 +89,34 @@ interface Room {
   createdAt?: string;
   expiresAt?: string;
   members: Record<string, MemberStatus>;
+  /** ルームのパスワード。ないときはパスワードなし（#56） */
+  password?: PasswordHash | null;
+  /** 参加者ごとの鍵の SHA-256（キーは参加者の ID）。API の応答には出さない（#56） */
+  memberKeys?: Record<string, string>;
+}
+
+/** API の応答に出すルーム。パスワードや参加者の鍵は出さない */
+function toPublicRoom(room: Room) {
+  const { password: _password, memberKeys: _memberKeys, ...rest } = room;
+  return { ...rest, requiresPassword: Boolean(room.password), members: Object.values(room.members) };
+}
+
+/** 参加者の ID として使える文字列か（端末が作った ID をそのまま使うときに確かめる） */
+function isValidMemberId(value: unknown): value is string {
+  return typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
+}
+
+function createMemberId(): string {
+  return `user_${crypto.randomUUID()}`;
+}
+
+/** パスワードの欄の値。空白だけ・指定なしは null（パスワードなし）、長さが合わないときは undefined */
+function readPasswordInput(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') return undefined;
+  if (!value.trim()) return null;
+  if (value.length < PASSWORD_MIN_LENGTH || value.length > PASSWORD_MAX_LENGTH) return undefined;
+  return value;
 }
 
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
@@ -180,14 +240,21 @@ app.post('/api/rooms', async (c) => {
       destinationAddress?: string | null;
       ownerId?: string | null;
       ownerName?: string | null;
+      password?: string | null;
     }>();
+
+    const password = readPasswordInput(body.password);
+    if (password === undefined) {
+      return c.json({ success: false, error: 'invalid_password_format', message: `Password must be ${PASSWORD_MIN_LENGTH}-${PASSWORD_MAX_LENGTH} characters` }, 400);
+    }
 
     let roomId = '';
     do {
       roomId = crypto.randomUUID().split('-')[0];
     } while (await getRoomById(roomId, c.env));
 
-    const ownerId = (body.ownerId && body.ownerId.trim()) || `owner_${crypto.randomUUID()}`;
+    const ownerId = isValidMemberId(body.ownerId) ? body.ownerId : `owner_${crypto.randomUUID()}`;
+    const memberKey = createMemberKey();
 
     const nowIso = new Date().toISOString();
     const ownerName = body.ownerName?.trim() || 'オーナー';
@@ -220,10 +287,12 @@ app.post('/api/rooms', async (c) => {
       createdAt: nowIso,
       expiresAt: computeRoomExpiresAt(body.meetingTime, nowIso),
       members: { [ownerId]: ownerMember },
+      password: password ? await hashPassword(password) : null,
+      memberKeys: { [ownerId]: await hashMemberKey(memberKey) },
     };
 
     await saveRoom(newRoom, c.env);
-    return c.json({ success: true, roomId, room: newRoom });
+    return c.json({ success: true, roomId, userId: ownerId, memberKey, room: toPublicRoom(newRoom) });
   } catch {
     return c.json({ success: false, error: 'Invalid payload' }, 400);
   }
@@ -237,23 +306,55 @@ app.get('/api/rooms/:roomId', async (c) => {
     return c.json({ success: false, message: 'Room not found' }, 404);
   }
 
-  return c.json({
-    ...room,
-    ownerId: room.ownerId ?? null,
-    targetName: room.targetName,
-    members: Object.values(room.members),
-  });
+  // 参加する前に見られるのは、ルームがあるかと、パスワードがいるかだけ。目的地や参加者の位置は、参加してから（#56）
+  return c.json({ success: true, id: room.id, requiresPassword: Boolean(room.password) });
 });
 
 app.post('/api/rooms/:roomId/join', async (c) => {
   const roomId = c.req.param('roomId');
-  const body = await c.req.json<{ userId?: string; userName?: string }>();
+  let body: { userId?: unknown; userName?: unknown; password?: unknown };
+  try {
+    body = await c.req.json<{ userId?: unknown; userName?: unknown; password?: unknown }>();
+  } catch {
+    return c.json({ success: false, error: 'Invalid payload' }, 400);
+  }
 
   const room = await getRoomById(roomId, c.env);
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
 
-  const userId = body.userId || 'user_' + Math.random().toString(36).substring(2, 9);
-  const userName = body.userName || '参加者';
+  // もう参加している端末（鍵を持っている）は、パスワードなしで参加し直せる（名前の変更など）
+  const presentedKey = readBearerKey(c.req.header('Authorization'));
+  const rejoinedId = await findMemberIdByKey(room.memberKeys, presentedKey);
+  let userId: string;
+  let memberKey: string;
+  if (rejoinedId && room.members[rejoinedId] && presentedKey) {
+    userId = rejoinedId;
+    memberKey = presentedKey;
+  } else {
+    if (room.password) {
+      if (isPasswordLocked(roomId)) {
+        return c.json({ success: false, error: 'too_many_attempts', message: 'Too many wrong passwords. Try again later' }, 429);
+      }
+      if (typeof body.password !== 'string' || !body.password) {
+        return c.json({ success: false, error: 'password_required', message: 'This room requires a password' }, 401);
+      }
+      if (!(await verifyPassword(body.password, room.password))) {
+        recordPasswordFailure(roomId);
+        return c.json({ success: false, error: 'invalid_password', message: 'Wrong password' }, 401);
+      }
+      clearPasswordFailures(roomId);
+    }
+
+    // 端末が送ってきた ID は、ほかの参加者（鍵を持っている人）が使っていなければ使う。使われていたら新しい ID にする。
+    // 鍵がない参加者は、鍵を配る前に作ったルームの人なので、その人として参加し直せるようにしておく
+    const requestedId = isValidMemberId(body.userId) ? body.userId : null;
+    const isTaken = Boolean(requestedId && room.members[requestedId] && room.memberKeys?.[requestedId]);
+    userId = requestedId && !isTaken ? requestedId : createMemberId();
+    memberKey = createMemberKey();
+    room.memberKeys = { ...room.memberKeys, [userId]: await hashMemberKey(memberKey) };
+  }
+
+  const userName = (typeof body.userName === 'string' && body.userName.trim()) || room.members[userId]?.name || '参加者';
   const existingMember = room.members[userId];
 
   const newMember: MemberStatus = {
@@ -279,26 +380,15 @@ app.post('/api/rooms/:roomId/join', async (c) => {
     success: true,
     userId,
     userName,
-    room: {
-      ...room,
-      members: Object.values(room.members),
-    },
+    memberKey,
+    room: toPublicRoom(room),
   });
 });
 
 app.post('/api/rooms/:roomId/leave', async (c) => {
   const roomId = c.req.param('roomId');
-  let body: { userId?: unknown };
-  try {
-    body = await c.req.json<{ userId?: unknown }>();
-  } catch {
-    return c.json({ success: false, error: 'Invalid payload' }, 400);
-  }
-
-  const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
-  if (!userId) {
-    return c.json({ success: false, error: 'userId is required' }, 400);
-  }
+  // 退室するのは、鍵の持ち主（体に書かれた userId は使わない）
+  const userId = c.get('memberId');
 
   const room = await getRoomById(roomId, c.env);
   if (!room) {
@@ -306,6 +396,7 @@ app.post('/api/rooms/:roomId/leave', async (c) => {
   }
 
   delete room.members[userId];
+  if (room.memberKeys) delete room.memberKeys[userId];
   const remainingMembers = Object.values(room.members);
 
   if (remainingMembers.length === 0) {
@@ -329,10 +420,7 @@ app.post('/api/rooms/:roomId/leave', async (c) => {
     roomDeleted: false,
     ownerId: room.ownerId,
     members: remainingMembers,
-    room: {
-      ...room,
-      members: remainingMembers,
-    },
+    room: toPublicRoom(room),
   });
 });
 
@@ -351,6 +439,8 @@ app.post('/api/rooms/:roomId/sync', async (c) => {
     targetLat?: number;
     targetLng?: number;
   }>();
+  // 鍵の持ち主の位置として扱う（体に書かれた userId は使わない）
+  body.userId = c.get('memberId');
 
   const room = await getRoomById(roomId, c.env);
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
@@ -400,10 +490,7 @@ app.post('/api/rooms/:roomId/sync', async (c) => {
     distanceMetres: Math.round(distance),
     isWithin500m,
     members: Object.values(room.members),
-    room: {
-      ...room,
-      members: Object.values(room.members),
-    },
+    room: toPublicRoom(room),
   });
 });
 
@@ -430,9 +517,9 @@ app.put('/api/rooms/:roomId/destination', async (c) => {
   const room = await getRoomById(roomId, c.env);
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
 
-  const body = await c.req.json<{ lat: unknown; lng: unknown; name?: unknown; address?: unknown; userId?: string | null }>();
+  const body = await c.req.json<{ lat: unknown; lng: unknown; name?: unknown; address?: unknown }>();
 
-  if (room.ownerId && body.userId !== room.ownerId) {
+  if (room.ownerId && c.get('memberId') !== room.ownerId) {
     return c.json({ success: false, error: 'Only room owner can update destination' }, 403);
   }
 
@@ -460,7 +547,7 @@ app.put('/api/rooms/:roomId/destination', async (c) => {
     destination: { lat: room.targetLat, lng: room.targetLng },
     destinationName: room.destinationName,
     destinationAddress: room.destinationAddress,
-    room: { ...room, members: Object.values(room.members) },
+    room: toPublicRoom(room),
   });
 });
 
@@ -469,9 +556,9 @@ app.put('/api/rooms/:roomId/meeting-time', async (c) => {
   const room = await getRoomById(roomId, c.env);
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
 
-  const body = await c.req.json<{ meetingTime: unknown; userId?: string | null }>();
+  const body = await c.req.json<{ meetingTime: unknown }>();
 
-  if (room.ownerId && body.userId !== room.ownerId) {
+  if (room.ownerId && c.get('memberId') !== room.ownerId) {
     return c.json({ success: false, error: 'Only room owner can update meeting time' }, 403);
   }
 
@@ -479,7 +566,7 @@ app.put('/api/rooms/:roomId/meeting-time', async (c) => {
     room.meetingTime = null;
     room.expiresAt = computeRoomExpiresAt(null, room.createdAt);
     await saveRoom(room, c.env);
-    return c.json({ success: true, meetingTime: null, room: { ...room, members: Object.values(room.members) } });
+    return c.json({ success: true, meetingTime: null, room: toPublicRoom(room) });
   }
 
   if (typeof body.meetingTime !== 'string' || !Number.isFinite(Date.parse(body.meetingTime))) {
@@ -489,7 +576,7 @@ app.put('/api/rooms/:roomId/meeting-time', async (c) => {
   room.meetingTime = new Date(body.meetingTime).toISOString();
   room.expiresAt = computeRoomExpiresAt(room.meetingTime, room.createdAt);
   await saveRoom(room, c.env);
-  return c.json({ success: true, meetingTime: room.meetingTime, room: { ...room, members: Object.values(room.members) } });
+  return c.json({ success: true, meetingTime: room.meetingTime, room: toPublicRoom(room) });
 });
 
 app.get('/api/rooms/:roomId/map-state', async (c) => {
