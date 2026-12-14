@@ -176,3 +176,51 @@
   font-size: 12px;
   font-weight: 700;
 }
+
+.arrived-group {
+  display: grid;
+  max-width: 220px;
+  justify-items: center;
+  gap: 4px;
+  padding: 5px 8px 6px;
+  border: 1px solid rgb(35 119 101 / 30%);
+  border-radius: 6px;
+  background: #fffefa;
+  box-shadow: 0 2px 8px rgb(33 52 43 / 16%);
+  color: #22352f;
+}
+
+.arrived-group__title {
+  color: #237765;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
+.arrived-group__members {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 8px;
+}
+
+.arrived-group__member {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.arrived-group__avatar {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--green);
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+}
