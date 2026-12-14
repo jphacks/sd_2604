@@ -158,7 +158,14 @@ export default function MemberLocationSharing({
               onChange={(event) => handleToggleSharing(event.target.checked)}
             />
             <span className={styles['location-sharing__switch-slider']} aria-hidden="true" />
-            <span className={styles['location-sharing__switch-label']}>共有中</span>
+            <span
+              className={[
+                styles['location-sharing__switch-label'],
+                !isSharing && styles.switchLabelOff,
+              ].filter(Boolean).join(' ')}
+            >
+              {isSharing ? '共有中' : '共有停止中'}
+            </span>
           </label>
 
           <label className={styles['location-sharing__jam-row']}>
