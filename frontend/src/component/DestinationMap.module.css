@@ -29,9 +29,10 @@
   padding: 0;
   border: 0;
   background: rgb(25 42 35 / 3%);
-  cursor: crosshair;
   font: inherit;
   user-select: none;
+  /* 地図の操作（ドラッグ・ピンチ・タップ）は下の地図に通す（#84） */
+  pointer-events: none;
 }
 
 .destination-map__pick-layer span {
