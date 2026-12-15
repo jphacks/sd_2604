@@ -24,7 +24,7 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
     if (typeof window === 'undefined') return ''
     return window.localStorage.getItem('meetpoint-creator-name') ?? ''
   })
-  const [placeName, setPlaceName] = useState('仙台駅')
+  const [placeName, setPlaceName] = useState('')
   const [addressText, setAddressText] = useState('')
   const [meetingTime, setMeetingTime] = useState(createInitialMeetingTime)
   const [isSubmitting, setIsSubmitting] = useState(false)
