@@ -13,8 +13,10 @@
   pointer-events: none;
 }
 
-.destination-map .maplibregl-ctrl-top-right,
-.destination-map .maplibregl-ctrl-bottom-right {
+/* 地図のボタンは、目的地を選んでいる間に重ねる案内（z-index: 3）より上に出す。
+   maplibre のクラスは CSS Modules に名前を変えられないよう :global にする（#84） */
+.destination-map :global(.maplibregl-ctrl-top-right),
+.destination-map :global(.maplibregl-ctrl-bottom-right) {
   z-index: 4;
 }
 
