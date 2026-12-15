@@ -1,0 +1,78 @@
+/* 地図のズームのボタン（maplibre・Leaflet）と並べるので、同じくらいの大きさ・角丸にする */
+.group {
+  display: grid;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 10%);
+}
+
+.button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #237765;
+  cursor: pointer;
+}
+
+.button + .button {
+  border-top: 1px solid #ddd;
+}
+
+.button:hover:not(:disabled) {
+  background: rgb(0 0 0 / 5%);
+}
+
+.button:disabled {
+  color: #b8c0bb;
+  cursor: default;
+}
+
+.button:focus-visible {
+  outline: 2px solid #237765;
+  outline-offset: -2px;
+}
+
+.isLocating svg {
+  animation: locating 1s ease-in-out infinite alternate;
+}
+
+@keyframes locating {
+  to {
+    opacity: 0.35;
+  }
+}
+
+/* この端末の現在地（自分にだけ見える青い点） */
+.selfDot {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #2f7de1;
+  box-shadow: 0 0 0 6px rgb(47 125 225 / 20%), 0 1px 4px rgb(0 0 0 / 30%);
+  pointer-events: none;
+}
+
+.message {
+  position: absolute;
+  z-index: 5;
+  right: 52px;
+  bottom: 24px;
+  max-width: min(260px, calc(100% - 72px));
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid rgb(226 230 223 / 90%);
+  border-radius: 5px;
+  background: rgb(255 254 250 / 97%);
+  box-shadow: 0 3px 14px rgb(33 52 43 / 14%);
+  color: #b64231;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.5;
+}

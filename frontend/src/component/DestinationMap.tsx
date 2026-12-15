@@ -1,14 +1,34 @@
 import { setWorkerUrl } from 'maplibre-gl'
 import mapLibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { useRef, type MouseEvent as ReactMouseEvent } from 'react'
+import { useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { MapRef } from 'react-map-gl/maplibre'
-import Map, { Layer, Marker, NavigationControl, Source } from 'react-map-gl/maplibre'
+import Map, { Layer, Marker, NavigationControl, Source, useControl } from 'react-map-gl/maplibre'
+import { useSelfPosition } from '../hooks/useSelfPosition'
 import type { Destination, MapState, MemberStatus } from '../types/index'
 import { formatBearing, formatDistance, getStraightLineDistanceMetres } from '../utils/mapMath'
 import styles from './DestinationMap.module.css'
+import MapJumpButtons from './MapJumpButtons'
+import jumpStyles from './MapJumpButtons.module.css'
 
 setWorkerUrl(mapLibreWorkerUrl)
+
+// 地図を現在地・目的地へ動かすときの、少なくともこれだけは寄せる縮尺（#87）
+const JUMP_MIN_ZOOM = 15
+
+/**
+ * 中身を地図の右下のボタンの並びに置く。ズームのボタン（NavigationControl）より後に置くと、その上に並ぶ
+ */
+function BottomRightControl({ children }: { children: ReactNode }) {
+  const [container] = useState(() => {
+    const element = document.createElement('div')
+    element.className = 'maplibregl-ctrl'
+    return element
+  })
+  useControl(() => ({ onAdd: () => container, onRemove: () => container.remove() }), { position: 'bottom-right' })
+  return createPortal(children, container)
+}
 
 export interface DestinationMapProps {
   state: MapState | null
@@ -29,6 +49,18 @@ export default function DestinationMap({
   onMapError,
 }: DestinationMapProps) {
   const mapRef = useRef<MapRef>(null)
+  const { position: selfPosition, isLocating, errorMessage: locateError, locate } = useSelfPosition()
+
+  const jumpTo = (point: Destination) => {
+    const map = mapRef.current
+    if (!map) return
+    map.flyTo({ center: [point.lng, point.lat], zoom: Math.max(map.getZoom(), JUMP_MIN_ZOOM) })
+  }
+
+  const jumpToSelf = async () => {
+    const point = await locate()
+    if (point) jumpTo(point)
+  }
   const pointerRef = useRef<{
     lastX: number
     lastY: number
@@ -149,6 +181,11 @@ export default function DestinationMap({
           </div>
         </Marker>
       )}
+      {selfPosition && (
+        <Marker longitude={selfPosition.lng} latitude={selfPosition.lat} anchor="center">
+          <span className={jumpStyles.selfDot} role="img" aria-label="あなたの現在地（自分にだけ見えます）" title="あなたの現在地" />
+        </Marker>
+      )}
       {visibleMembers.map((member) => (
         <Marker key={member.id} longitude={member.lng} latitude={member.lat} anchor="bottom">
           <div
@@ -187,7 +224,16 @@ export default function DestinationMap({
         </Marker>
       ))}
       <NavigationControl position="bottom-right" />
+      <BottomRightControl>
+        <MapJumpButtons
+          hasDestination={destination !== null}
+          isLocating={isLocating}
+          onJumpToSelf={() => void jumpToSelf()}
+          onJumpToDestination={() => destination && jumpTo(destination)}
+        />
+      </BottomRightControl>
       </Map>
+      {locateError && <p className={jumpStyles.message} role="alert">{locateError}</p>}
       {!destination && !isPickingOnMap && (
         <div className={styles['map-empty']} role="status">
           <span className={styles['map-empty__mark']} aria-hidden="true">+</span>
