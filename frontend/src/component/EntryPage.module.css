@@ -98,6 +98,34 @@
   cursor: pointer;
 }
 
+.entry-search-btn.is-active {
+  border-color: #2a6052;
+  background: #2a6052;
+  color: #fff;
+}
+
+/* 「場所を検索」と「地図で選ぶ」を横に並べる */
+.entry-place-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+/* 集合場所を選ぶ地図 */
+.entry-map {
+  position: relative;
+  overflow: hidden;
+  height: clamp(260px, 50vh, 380px);
+  border: 1px solid #dbe1d7;
+  border-radius: 12px;
+}
+
+.entry-status {
+  margin: 0;
+  color: #47615d;
+  font-size: 15px;
+}
+
 .entry-search-btn:disabled {
   cursor: not-allowed;
   opacity: 0.6;

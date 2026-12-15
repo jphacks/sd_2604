@@ -16,6 +16,8 @@ interface DestinationMapProps {
   isPickingOnMap: boolean
   viewRevision: number
   onPickDestination: (destination: Destination) => void
+  /** 目的地がまだないときに、地図の真ん中にする地点（部屋を作るときの現在地など）。なければ仙台駅（#86） */
+  initialCenter?: Destination | null
 }
 
 export default function DestinationMap({
@@ -24,6 +26,7 @@ export default function DestinationMap({
   isPickingOnMap,
   viewRevision,
   onPickDestination,
+  initialCenter,
 }: DestinationMapProps) {
   const mapRef = useRef<MapRef>(null)
   const pointerRef = useRef<{
@@ -96,8 +99,8 @@ export default function DestinationMap({
         ref={mapRef}
         key={`${state?.destination?.lat ?? 'none'},${state?.destination?.lng ?? 'none'}:${viewRevision}`}
         initialViewState={{
-          longitude: destination?.lng ?? 140.8824,
-          latitude: destination?.lat ?? 38.2606,
+          longitude: destination?.lng ?? initialCenter?.lng ?? 140.8824,
+          latitude: destination?.lat ?? initialCenter?.lat ?? 38.2606,
           zoom: 14,
         }}
         mapStyle="https://tiles.openfreemap.org/styles/liberty"
