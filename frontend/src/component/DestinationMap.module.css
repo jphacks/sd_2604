@@ -47,6 +47,9 @@
   font-size: 12px;
   font-weight: 650;
   pointer-events: none;
+  /* 地図の右端のボタン（幅 32px ほど）にかからないよう、左右を空ける */
+  max-width: calc(100% - 112px);
+  text-align: center;
 }
 
 .map-marker__member-label {
