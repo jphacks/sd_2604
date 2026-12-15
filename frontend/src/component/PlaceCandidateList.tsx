@@ -7,6 +7,8 @@ interface PlaceCandidateListProps {
   /** large: 部屋作成ページ用 / compact: 地図上の設定パネル用 */
   variant?: 'large' | 'compact'
   hint?: string | null
+  /** 読み上げ用のリストの名前 */
+  label?: string
   onSelect: (candidate: PlaceCandidate) => void
 }
 
@@ -15,6 +17,7 @@ export default function PlaceCandidateList({
   selectedId,
   variant = 'compact',
   hint,
+  label = '目的地の候補',
   onSelect,
 }: PlaceCandidateListProps) {
   if (candidates.length === 0) return null
@@ -22,7 +25,7 @@ export default function PlaceCandidateList({
   return (
     <div className={[styles.root, variant === 'large' ? styles.large : styles.compact].join(' ')}>
       {hint && <p className={styles.hint}>{hint}</p>}
-      <ul className={styles.list} aria-label="目的地の候補">
+      <ul className={styles.list} aria-label={label}>
         {candidates.map((candidate) => {
           const isSelected = candidate.id === selectedId
           return (

@@ -371,3 +371,118 @@ export async function searchPlaces(
   }
   return picked
 }
+
+/** 地図で選んだ地点の名前の候補と住所（lookUpPlaceAt の結果） */
+export interface PointPlace {
+  /** その地点の住所。わからなければ空 */
+  address: string
+  /** 名前の候補。どれも座標は選んだ地点のまま（名前だけを使い、ピンは動かさない）。住所は address にまとめ、候補には持たせない。最後に住所だけの候補が付く */
+  candidates: PlaceCandidate[]
+  /** 初めに選んでおく候補。駅か、選んだ地点にごく近い場所。なければ住所の候補 */
+  suggested: PlaceCandidate | null
+}
+
+const PHOTON_REVERSE_URL = 'https://photon.komoot.io/reverse'
+const GSI_REVERSE_URL = 'https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress'
+// 選んだ地点から、名前の候補にする範囲。駅は建物が大きいので広めに見る
+const NAME_RADIUS_KM = 0.12
+const STATION_RADIUS_KM = 0.15
+// これより近い場所は、その場所を選んだとみなして、初めからその名前にする
+const ON_THE_SPOT_KM = 0.025
+const STATION_TAGS = new Set(['railway:station', 'railway:halt', 'railway:stop', 'public_transport:station'])
+const MAX_POINT_NAMES = 4
+
+interface PhotonReverseFeature extends PhotonFeature {
+  properties?: PhotonFeature['properties'] & { street?: string; housenumber?: string; countrycode?: string }
+}
+
+/** 国土地理院の逆ジオコーダーが返す町名（「中央一丁目」など）。日本の外や海の上では null */
+async function lookUpGsiTownName(point: Destination, signal: AbortSignal | undefined): Promise<string | null> {
+  const url = new URL(GSI_REVERSE_URL)
+  url.searchParams.set('lat', point.lat.toFixed(6))
+  url.searchParams.set('lon', point.lng.toFixed(6))
+  const data = await fetchJson<{ results?: { lv01Nm?: string } }>(url, signal)
+  const town = data.results?.lv01Nm?.trim()
+  return town && town !== '－' ? town : null
+}
+
+async function lookUpPhotonNearby(point: Destination, signal: AbortSignal | undefined): Promise<PhotonReverseFeature[]> {
+  const url = new URL(PHOTON_REVERSE_URL)
+  url.searchParams.set('lat', point.lat.toFixed(6))
+  url.searchParams.set('lon', point.lng.toFixed(6))
+  url.searchParams.set('limit', '15')
+  url.searchParams.set('radius', '1')
+  // 端末の言語（Accept-Language）によらず、その土地での名前（日本なら日本語）で返してもらう。指定しないと英語で返ることがある（#68）
+  url.searchParams.set('lang', 'default')
+  const data = await fetchJson<{ features?: PhotonReverseFeature[] }>(url, signal)
+  return data.features ?? []
+}
+
+/**
+ * 地図で選んだ地点の名前の候補と住所を調べる（#85）。
+ * 名前は近くにある駅やお店などから、住所は近くの地物の市区町村と、地理院の町名から作る。
+ * 検索先がどちらも失敗したときは例外を投げる。
+ */
+export async function lookUpPlaceAt(point: Destination, options: { signal?: AbortSignal } = {}): Promise<PointPlace> {
+  const [photon, gsi] = await Promise.allSettled([
+    lookUpPhotonNearby(point, options.signal),
+    lookUpGsiTownName(point, options.signal),
+  ])
+  if (photon.status === 'rejected' && gsi.status === 'rejected') throw new Error('All place lookups failed')
+
+  const features = photon.status === 'fulfilled' ? photon.value : []
+  const town = gsi.status === 'fulfilled' ? gsi.value : null
+
+  const located = features
+    .map((feature) => ({ feature, at: readPoint(feature.geometry?.coordinates) }))
+    .filter((entry): entry is { feature: PhotonReverseFeature; at: Destination } => entry.at !== null)
+    .map((entry) => ({ ...entry, km: distanceKm(point, entry.at) }))
+    .sort((a, b) => a.km - b.km)
+
+  // 住所は、いちばん近い地物の市区町村に、地理院の町名（なければ近くの地物の町名）を足す
+  const nearest = located[0]?.feature.properties
+  const nearestLocality = located[0] && located[0].km < 0.15 ? nearest?.locality : undefined
+  const county = nearest?.county && !nearest.county.endsWith('振興局') ? nearest.county : undefined
+  const address = nearest
+    ? joinAddress([nearest.state, county, nearest.city, nearest.district, town ?? nearestLocality])
+    : ''
+
+  const named: Array<{ candidate: PlaceCandidate; km: number; isStation: boolean }> = []
+  for (const { feature, km } of located) {
+    const props = feature.properties
+    const rawName = props?.name?.trim()
+    if (!props || !rawName) continue
+    const tag = `${props.osm_key ?? ''}:${props.osm_value ?? ''}`
+    const isStation = STATION_TAGS.has(tag)
+    if (km > (isStation ? STATION_RADIUS_KM : NAME_RADIUS_KM)) continue
+    if (!isStation && (LOW_VALUE_TAGS.has(tag) || props.osm_key === 'highway')) continue
+
+    const name = isStation && !rawName.endsWith('駅') ? `${rawName}駅` : rawName
+    if (named.some((entry) => normalizePlaceText(entry.candidate.name) === normalizePlaceText(name))) continue
+    named.push({
+      candidate: { id: `point:${props.osm_type ?? ''}${props.osm_id ?? name}`, name, address: '', lat: point.lat, lng: point.lng },
+      km,
+      isStation,
+    })
+  }
+
+  // 駅を先に、それ以外は近い順に並べる
+  named.sort((a, b) => Number(b.isStation) - Number(a.isStation) || a.km - b.km)
+  const picked = named.slice(0, MAX_POINT_NAMES)
+  const addressCandidate: PlaceCandidate | null = address
+    ? { id: `point:address:${address}`, name: address, address, lat: point.lat, lng: point.lng }
+    : null
+
+  const suggested =
+    picked.find((entry) => entry.isStation)?.candidate ??
+    picked.find((entry) => entry.km <= ON_THE_SPOT_KM)?.candidate ??
+    addressCandidate ??
+    picked[0]?.candidate ??
+    null
+
+  return {
+    address,
+    candidates: [...picked.map((entry) => entry.candidate), ...(addressCandidate ? [addressCandidate] : [])],
+    suggested,
+  }
+}

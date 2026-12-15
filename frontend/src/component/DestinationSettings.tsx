@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { usePlaceSearch } from '../hooks/usePlaceSearch'
+import { usePointPlace } from '../hooks/usePointPlace'
 import type { Destination, DestinationInput } from '../types/index'
-import type { PlaceCandidate } from '../utils/geocoding'
+import type { PlaceCandidate, PointPlace } from '../utils/geocoding'
 import styles from './DestinationSettings.module.css'
 import PlaceCandidateList from './PlaceCandidateList'
 
@@ -31,6 +32,11 @@ function parseCoordinates(latitude: string, longitude: string): Destination | nu
   return { lat, lng }
 }
 
+// 地点の名前も住所もわからなかったときの名前。空で送ると、サーバーは部屋を作ったときの場所名にしてしまう
+const UNNAMED_POINT = '地図で選んだ地点'
+// 緯度・経度を打っている途中では調べず、手が止まってから調べる
+const TYPED_COORDINATES_DELAY_MS = 600
+
 export default function DestinationSettings({
   destination,
   destinationName,
@@ -58,19 +64,64 @@ export default function DestinationSettings({
   const [keepCoordinatesOnSave, setKeepCoordinatesOnSave] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const { candidates, selected, isSearching, searchError, search, select, reset } = usePlaceSearch()
+  // 地図や数値で決めた地点の名前の候補と、選んだ候補の id
+  const { place: pointPlace, isLookingUp, lookUpError, lookUp, clear: clearPointPlace } = usePointPlace()
+  const [pointNameId, setPointNameId] = useState<string | null>(null)
+  // 場所の欄を、この地点のために自分で書いたか。書いていれば、地点の名前を調べても書き換えない
+  const nameTypedByUser = useRef(false)
+  const typedCoordinatesTimer = useRef<number | null>(null)
   const lastHandledPickVersion = useRef(0)
+
+  const applyPointName = (name: PlaceCandidate | null, place: PointPlace) => {
+    setPointNameId(name?.id ?? null)
+    setLandmarkName(name?.name ?? '')
+    setAddressText(place.address)
+  }
+
+  /** 前の地点の名前と住所を消す。残すと、別の場所がその名前で保存される（#85） */
+  const clearPreviousName = () => {
+    setPointNameId(null)
+    setAddressText('')
+    if (!nameTypedByUser.current) setLandmarkName('')
+  }
+
+  /** 地図や数値で決めた地点の名前を調べ、いちばんそれらしい名前を場所の欄に入れる */
+  const lookUpPointName = async (point: Destination) => {
+    const place = await lookUp(point)
+    if (!place) return
+    if (nameTypedByUser.current) {
+      setAddressText(place.address)
+      return
+    }
+    applyPointName(place.suggested, place)
+  }
+
+  const cancelTypedCoordinatesLookUp = () => {
+    if (typedCoordinatesTimer.current === null) return
+    window.clearTimeout(typedCoordinatesTimer.current)
+    typedCoordinatesTimer.current = null
+  }
+
+  useEffect(() => cancelTypedCoordinatesLookUp, [])
 
   useEffect(() => {
     if (!isOpen || mapPickVersion <= lastHandledPickVersion.current || !mapPickedPoint) return
 
     lastHandledPickVersion.current = mapPickVersion
+    cancelTypedCoordinatesLookUp()
     setLatitude(mapPickedPoint.lat.toFixed(6))
     setLongitude(mapPickedPoint.lng.toFixed(6))
-    setAddressText('')
     setNameForCoordinates(null)
     setKeepCoordinatesOnSave(false)
-    select(null)
-  }, [isOpen, mapPickVersion, mapPickedPoint, select])
+    setFormError(null)
+    reset()
+    // 地図で選び直したら、新しい場所として名前も決め直す
+    nameTypedByUser.current = false
+    clearPreviousName()
+    void lookUpPointName(mapPickedPoint)
+    // lookUpPointName は描くたびに作り直すが、中で使うのは変わらないもの（state の setter と lookUp）だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, mapPickVersion, mapPickedPoint, reset])
 
   const candidate = parseCoordinates(latitude, longitude)
 
@@ -84,6 +135,10 @@ export default function DestinationSettings({
   }
 
   const selectCandidate = (place: PlaceCandidate) => {
+    cancelTypedCoordinatesLookUp()
+    clearPointPlace()
+    setPointNameId(null)
+    nameTypedByUser.current = false
     select(place)
     setLandmarkName(place.name)
     setAddressText(place.address)
@@ -104,6 +159,10 @@ export default function DestinationSettings({
     setKeepCoordinatesOnSave(false)
     setFormError(null)
     reset()
+    cancelTypedCoordinatesLookUp()
+    clearPointPlace()
+    setPointNameId(null)
+    nameTypedByUser.current = false
     onPreviewChange(destination)
     setIsOpen(true)
   }
@@ -111,36 +170,56 @@ export default function DestinationSettings({
   const closeSettings = () => {
     setIsOpen(false)
     reset()
+    cancelTypedCoordinatesLookUp()
+    clearPointPlace()
     onPickingChange(false)
     onPreviewChange(null)
   }
 
   const updateLandmarkName = (value: string) => {
     setLandmarkName(value)
+    // 地点の名前を調べている途中なら、調べ終わっても書き換えない
+    nameTypedByUser.current = true
+    setPointNameId(null)
     setKeepCoordinatesOnSave(false)
     // 場所名は検索語を兼ねるので、書き換えたら前の検索結果は使わない
     reset()
   }
 
-  const updateLatitude = (value: string) => {
-    setLatitude(value)
-    setAddressText('')
+  const updateCoordinates = (nextLatitude: string, nextLongitude: string) => {
+    setLatitude(nextLatitude)
+    setLongitude(nextLongitude)
     setNameForCoordinates(null)
+    setKeepCoordinatesOnSave(false)
     select(null)
-    onPreviewChange(parseCoordinates(value, longitude))
+    reset()
+    const point = parseCoordinates(nextLatitude, nextLongitude)
+    onPreviewChange(point)
+
+    cancelTypedCoordinatesLookUp()
+    clearPointPlace()
+    clearPreviousName()
+    if (!point) return
+    typedCoordinatesTimer.current = window.setTimeout(() => {
+      typedCoordinatesTimer.current = null
+      void lookUpPointName(point)
+    }, TYPED_COORDINATES_DELAY_MS)
   }
 
-  const updateLongitude = (value: string) => {
-    setLongitude(value)
-    setAddressText('')
-    setNameForCoordinates(null)
-    select(null)
-    onPreviewChange(parseCoordinates(latitude, value))
+  const updateLatitude = (value: string) => updateCoordinates(value, longitude)
+
+  const updateLongitude = (value: string) => updateCoordinates(latitude, value)
+
+  const selectPointName = (name: PlaceCandidate) => {
+    if (!pointPlace) return
+    nameTypedByUser.current = false
+    applyPointName(name, pointPlace)
+    setFormError(null)
   }
 
   const saveDestination = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (isSaving || isSearching) return
+    if (isSaving || isSearching || isLookingUp) return
 
     const trimmedName = landmarkName.trim()
     const isNameChanged = nameForCoordinates !== null && trimmedName !== nameForCoordinates
@@ -159,7 +238,8 @@ export default function DestinationSettings({
     const saved = await onSave({
       lat: candidate.lat,
       lng: candidate.lng,
-      name: trimmedName || destinationName || null,
+      // 名前が空なのは、地図や数値で決めて名前を消したときだけ。住所か、決まった名前にする
+      name: trimmedName || addressText.trim() || UNNAMED_POINT,
       // 空のまま送ると、サーバーは住所を消す（null だと前の住所が残る）
       address: addressText.trim(),
     })
@@ -224,18 +304,34 @@ export default function DestinationSettings({
             </div>
           </label>
 
-          <PlaceCandidateList
-            candidates={candidates}
-            selectedId={selected?.id ?? null}
-            hint={
-              selected
-                ? null
-                : keepCoordinatesOnSave
-                  ? '候補を選ぶと目的地がその場所に移動します。名前だけ変える場合は「位置はそのままで保存」を押してください。'
-                  : '候補から目的地を選んでください。'
-            }
-            onSelect={selectCandidate}
-          />
+          {candidates.length > 0 ? (
+            <PlaceCandidateList
+              candidates={candidates}
+              selectedId={selected?.id ?? null}
+              hint={
+                selected
+                  ? null
+                  : keepCoordinatesOnSave
+                    ? '候補を選ぶと目的地がその場所に移動します。名前だけ変える場合は「位置はそのままで保存」を押してください。'
+                    : '候補から目的地を選んでください。'
+              }
+              onSelect={selectCandidate}
+            />
+          ) : pointPlace && (
+            <PlaceCandidateList
+              candidates={pointPlace.candidates}
+              selectedId={pointNameId}
+              label="この地点の名前の候補"
+              hint={pointPlace.candidates.length > 0
+                ? 'この地点の名前を選ぶか、場所の欄に入力してください。ピンの位置は変わりません。'
+                : null}
+              onSelect={selectPointName}
+            />
+          )}
+          {isLookingUp && <p className={styles['destination-settings__status']} role="status">この地点の名前を調べています…</p>}
+          {pointPlace && pointPlace.candidates.length === 0 && (
+            <p className={styles['destination-settings__status']} role="status">この地点の名前がわかりませんでした。場所の欄に名前を入力してください。</p>
+          )}
 
           <button
             className={[
@@ -278,13 +374,14 @@ export default function DestinationSettings({
           </div>
 
           {formError && <p className={styles['destination-settings__error']} role="alert">{formError}</p>}
+          {lookUpError && <p className={styles['destination-settings__error']} role="alert">{lookUpError}</p>}
           {searchError && <p className={styles['destination-settings__error']} role="alert">{searchError}</p>}
           {saveError && <p className={styles['destination-settings__error']} role="alert">{saveError}</p>}
 
           <button
             className={styles['destination-settings__save']}
             type="submit"
-            disabled={(!candidate && !landmarkName.trim()) || isSaving || isSearching}
+            disabled={(!candidate && !landmarkName.trim()) || isSaving || isSearching || isLookingUp}
           >
             {isSaving ? '保存中...' : keepCoordinatesOnSave ? '位置はそのままで保存' : '目的地を保存'}
           </button>

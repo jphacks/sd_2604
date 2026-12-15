@@ -146,6 +146,12 @@
   font-weight: 600;
 }
 
+.destination-settings__status {
+  margin: 0;
+  color: #47615d;
+  font-size: 11px;
+}
+
 .destination-settings__error {
   margin: 0;
   color: #b64231;
