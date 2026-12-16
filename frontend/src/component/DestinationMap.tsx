@@ -1,7 +1,7 @@
 import { setWorkerUrl } from 'maplibre-gl'
 import mapLibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { useRef, type MouseEvent as ReactMouseEvent } from 'react'
+import { useRef } from 'react'
 import type { MapRef } from 'react-map-gl/maplibre'
 import Map, { Layer, Marker, NavigationControl, Source } from 'react-map-gl/maplibre'
 import type { Destination, MapState, MemberStatus } from '../types/index'
@@ -26,11 +26,6 @@ export default function DestinationMap({
   onPickDestination,
 }: DestinationMapProps) {
   const mapRef = useRef<MapRef>(null)
-  const pointerRef = useRef<{
-    lastX: number
-    lastY: number
-    moved: boolean
-  } | null>(null)
   const visibleMembers = (state?.members ?? []).filter(
     (member): member is MemberStatus & { lat: number; lng: number } =>
       member.lat !== null && member.lng !== null,
@@ -53,43 +48,6 @@ export default function DestinationMap({
     },
   } : null
 
-  const handlePickMouseDown = (event: ReactMouseEvent<HTMLButtonElement>) => {
-    if (event.button !== 0) return
-    pointerRef.current = {
-      lastX: event.clientX,
-      lastY: event.clientY,
-      moved: false,
-    }
-  }
-
-  const handlePickMouseMove = (event: ReactMouseEvent<HTMLButtonElement>) => {
-    const pointer = pointerRef.current
-    if (!pointer || event.buttons !== 1) return
-
-    const deltaX = event.clientX - pointer.lastX
-    const deltaY = event.clientY - pointer.lastY
-    if (Math.hypot(deltaX, deltaY) > 2) {
-      pointer.moved = true
-    }
-    if (pointer.moved) mapRef.current?.getMap().panBy([deltaX, deltaY], { duration: 0 })
-
-    pointer.lastX = event.clientX
-    pointer.lastY = event.clientY
-  }
-
-  const handlePickClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
-    const pointer = pointerRef.current
-    pointerRef.current = null
-    if (pointer?.moved) return
-
-    const bounds = event.currentTarget.getBoundingClientRect()
-    const point = mapRef.current?.getMap().unproject([
-      event.clientX - bounds.left,
-      event.clientY - bounds.top,
-    ])
-    if (point) onPickDestination({ lat: point.lat, lng: point.lng })
-  }
-
   return (
     <div className={styles['destination-map']}>
       <Map
@@ -102,6 +60,8 @@ export default function DestinationMap({
         }}
         mapStyle="https://tiles.openfreemap.org/styles/liberty"
         cursor={isPickingOnMap ? 'crosshair' : undefined}
+        // 目的地を選んでいる間は、地図をタップした所を目的地にする。ドラッグやピンチは地図が受け取るので、指でも地図を動かせる（#84）
+        onClick={isPickingOnMap ? (event) => onPickDestination({ lat: event.lngLat.lat, lng: event.lngLat.lng }) : undefined}
       >
       {radiusArea && (
         <Source id="privacy-radius" type="geojson" data={radiusArea}>
@@ -185,16 +145,9 @@ export default function DestinationMap({
       )}
 
       {isPickingOnMap && (
-        <button
-          className={styles['destination-map__pick-layer']}
-          type="button"
-          aria-label="地図上をクリックして目的地を選択"
-          onMouseDown={handlePickMouseDown}
-          onMouseMove={handlePickMouseMove}
-          onClick={handlePickClick}
-        >
+        <div className={styles['destination-map__pick-layer']} role="status">
           <span>地図をドラッグして移動、タップして目的地を選択</span>
-        </button>
+        </div>
       )}
     </div>
   )

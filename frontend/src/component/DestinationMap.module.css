@@ -13,8 +13,10 @@
   pointer-events: none;
 }
 
-.destination-map .maplibregl-ctrl-top-right,
-.destination-map .maplibregl-ctrl-bottom-right {
+/* 地図のボタンは、目的地を選んでいる間に重ねる案内（z-index: 3）より上に出す。
+   maplibre のクラスは CSS Modules に名前を変えられないよう :global にする（#84） */
+.destination-map :global(.maplibregl-ctrl-top-right),
+.destination-map :global(.maplibregl-ctrl-bottom-right) {
   z-index: 4;
 }
 
@@ -29,9 +31,10 @@
   padding: 0;
   border: 0;
   background: rgb(25 42 35 / 3%);
-  cursor: crosshair;
   font: inherit;
   user-select: none;
+  /* 地図の操作（ドラッグ・ピンチ・タップ）は下の地図に通す（#84） */
+  pointer-events: none;
 }
 
 .destination-map__pick-layer span {
@@ -44,6 +47,9 @@
   font-size: 12px;
   font-weight: 650;
   pointer-events: none;
+  /* 地図の右端のボタン（幅 32px ほど）にかからないよう、左右を空ける */
+  max-width: calc(100% - 112px);
+  text-align: center;
 }
 
 .map-marker__member-label {
