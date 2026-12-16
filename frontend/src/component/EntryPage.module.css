@@ -48,6 +48,7 @@
   margin: 0 0 24px;
   color: #47615d;
   font-size: 18px;
+  word-break: break-all;
 }
 
 .entry-note {

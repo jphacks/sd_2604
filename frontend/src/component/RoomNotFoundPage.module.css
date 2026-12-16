@@ -1,0 +1,96 @@
+.page {
+  min-height: 100vh;
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+  background: #edf0e8;
+  font-family: "Avenir Next", "Hiragino Kaku Gothic ProN", sans-serif;
+}
+
+.card {
+  width: 100%;
+  max-width: 560px;
+  padding: 28px 24px 24px;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 72%);
+  box-shadow: 0 8px 30px rgb(24 43 37 / 8%);
+  border: 1px solid rgb(127 138 128 / 25%);
+}
+
+.brand {
+  margin-bottom: 18px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #22352f;
+  font-size: 22px;
+}
+
+.title {
+  margin: 0 0 12px;
+  color: #22352f;
+  font-size: clamp(1.6rem, 4vw, 2.2rem);
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.description {
+  margin: 0;
+  color: #47615d;
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.roomIdBox {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgb(223 231 225 / 55%);
+  color: #354c46;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.roomIdValue {
+  font-family: monospace;
+  font-weight: 700;
+}
+
+.actions {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.primaryButton,
+.secondaryButton {
+  width: 100%;
+  padding: 16px 18px;
+  border-radius: 12px;
+  font-size: 18px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+
+.primaryButton {
+  border: none;
+  background: #2a6052;
+  color: #fff;
+}
+
+.primaryButton:hover {
+  background: #224f43;
+}
+
+.secondaryButton {
+  border: 1px solid #c8d2cb;
+  background: #f5f7f4;
+  color: #22352f;
+}
+
+.secondaryButton:hover {
+  background: #e8eee9;
+}

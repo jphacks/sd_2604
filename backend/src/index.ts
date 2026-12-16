@@ -175,7 +175,7 @@ app.post('/api/rooms', async (c) => {
 
     let roomId = '';
     do {
-      roomId = crypto.randomUUID().split('-')[0];
+      roomId = crypto.randomUUID();
     } while (await getRoomById(roomId, c.env));
 
     const ownerId = (body.ownerId && body.ownerId.trim()) || `owner_${crypto.randomUUID()}`;

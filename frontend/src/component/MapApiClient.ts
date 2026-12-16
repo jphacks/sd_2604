@@ -32,6 +32,13 @@ export interface CreateRoomResponse {
   error?: string
 }
 
+export class RoomNotFoundError extends Error {
+  constructor(message: string = 'Room not found') {
+    super(message)
+    this.name = 'RoomNotFoundError'
+  }
+}
+
 export class MapApiClient {
   private readonly baseUrl: string
   private readonly request: typeof fetch
@@ -62,11 +69,26 @@ export class MapApiClient {
       body: JSON.stringify(payload),
     })
 
+    if (response.status === 404) {
+      throw new RoomNotFoundError()
+    }
+
     if (!response.ok) {
       throw new Error(`Join room failed: ${response.status}`)
     }
 
     return (await response.json()) as { success: boolean; userId?: string; userName?: string; room?: { id: string; ownerId?: string | null } }
+  }
+
+  async checkRoomExists(roomId: string): Promise<boolean> {
+    const response = await this.request(`${this.baseUrl}/api/rooms/${encodeURIComponent(roomId)}`)
+    if (response.status === 404) {
+      return false
+    }
+    if (!response.ok) {
+      throw new Error(`Room check failed: ${response.status}`)
+    }
+    return true
   }
 
   async leaveRoom(roomId: string, userId: string): Promise<void> {
@@ -84,6 +106,7 @@ export class MapApiClient {
   async getMapState(roomId?: string | null): Promise<MapState> {
     const endpoint = roomId ? `${this.baseUrl}/api/rooms/${encodeURIComponent(roomId)}/map-state` : `${this.baseUrl}/api/map-state`
     const response = await this.request(endpoint)
+    if (response.status === 404) throw new RoomNotFoundError()
     if (!response.ok) throw new Error(`Map state request failed: ${response.status}`)
 
     const value = (await response.json()) as Partial<MapState> & { targetName?: string | null; destinationName?: string | null }

@@ -23,9 +23,10 @@ interface MapFeatureProps {
   }
   roomId?: string | null
   onLeaveRoom?: () => void
+  onRoomNotFound?: () => void
 }
 
-export default function MapFeature({ apiClient, participant, roomInfo, roomId, onLeaveRoom }: MapFeatureProps) {
+export default function MapFeature({ apiClient, participant, roomInfo, roomId, onLeaveRoom, onRoomNotFound }: MapFeatureProps) {
   const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false)
   const {
     mapState,
@@ -57,7 +58,8 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
     apiClient,
     roomId,
     participantId: participant?.id,
-    roomInfoMeetingTime: roomInfo?.meetingTime
+    roomInfoMeetingTime: roomInfo?.meetingTime,
+    onRoomNotFound,
   })
 
   const handleOpenLeaveDialog = () => {

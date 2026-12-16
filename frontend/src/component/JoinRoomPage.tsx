@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { getDeviceId, getStoredParticipantName, readRoomOwnerId, writeRoomOwnerId, writeRoomParticipant } from '../utils/storage'
 import styles from './EntryPage.module.css'
-import type { MapApiClient } from './MapApiClient'
+import { RoomNotFoundError, type MapApiClient } from './MapApiClient'
 
 interface JoinRoomPageProps {
   roomId: string
   apiClient: MapApiClient
   onJoinSuccess: (participant: { id: string; name: string }) => void
+  onRoomNotFound?: () => void
 }
 
-export default function JoinRoomPage({ roomId, apiClient, onJoinSuccess }: JoinRoomPageProps) {
+export default function JoinRoomPage({ roomId, apiClient, onJoinSuccess, onRoomNotFound }: JoinRoomPageProps) {
   const [joinName, setJoinName] = useState(() => getStoredParticipantName('', roomId))
   const [isJoining, setIsJoining] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -43,7 +44,11 @@ export default function JoinRoomPage({ roomId, apiClient, onJoinSuccess }: JoinR
       }
       
       onJoinSuccess(roomParticipant)
-    } catch {
+    } catch (error) {
+      if (error instanceof RoomNotFoundError && onRoomNotFound) {
+        onRoomNotFound()
+        return
+      }
       setErrorMessage('部屋に参加できませんでした。URLを確認してもう一度お試しください。')
     } finally {
       setIsJoining(false)

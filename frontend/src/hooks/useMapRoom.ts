@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { MapApiClient } from '../component/MapApiClient'
+import { RoomNotFoundError, type MapApiClient } from '../component/MapApiClient'
 import type { Destination, DestinationInput, MapState } from '../types/index'
-import { readRoomOwnerId, readRoomParticipant, writeRoomOwnerId } from '../utils/storage'
+import { clearRoomSession, readRoomOwnerId, readRoomParticipant, writeRoomOwnerId } from '../utils/storage'
 
 interface UseMapRoomParams {
   apiClient: MapApiClient
   roomId?: string | null
   participantId?: string | null
   roomInfoMeetingTime?: string
+  onRoomNotFound?: () => void
 }
 
-export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTime }: UseMapRoomParams) {
+export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTime, onRoomNotFound }: UseMapRoomParams) {
   const [mapState, setMapState] = useState<MapState | null>(null)
   const [connectionError, setConnectionError] = useState(false)
   const [isSavingDestination, setIsSavingDestination] = useState(false)
@@ -47,10 +48,15 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
       const nextState = await apiClient.getMapState(roomId)
       setMapState(nextState)
       setConnectionError(false)
-    } catch {
+    } catch (error) {
+      if (error instanceof RoomNotFoundError && roomId) {
+        clearRoomSession(roomId)
+        onRoomNotFound?.()
+        return
+      }
       setConnectionError(true)
     }
-  }, [apiClient, roomId])
+  }, [apiClient, onRoomNotFound, roomId])
 
   useEffect(() => {
     if (isLeavingRoom) return
@@ -63,8 +69,14 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
           setMapState(nextState)
           setConnectionError(false)
         }
-      } catch {
-        if (!disposed) setConnectionError(true)
+      } catch (error) {
+        if (disposed) return
+        if (error instanceof RoomNotFoundError && roomId) {
+          clearRoomSession(roomId)
+          onRoomNotFound?.()
+          return
+        }
+        setConnectionError(true)
       }
     }
 
@@ -75,7 +87,7 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
       disposed = true
       window.clearInterval(intervalId)
     }
-  }, [apiClient, isLeavingRoom, roomId])
+  }, [apiClient, isLeavingRoom, onRoomNotFound, roomId])
 
   const destination = previewDestination ?? mapState?.destination ?? null
   const meetingTime = roomInfoMeetingTime ?? mapState?.meetingTime ?? null
