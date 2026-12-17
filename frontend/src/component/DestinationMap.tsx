@@ -1,7 +1,7 @@
 import { setWorkerUrl } from 'maplibre-gl'
 import mapLibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { useRef, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
 import type { MapRef } from 'react-map-gl/maplibre'
 import Map, { Layer, Marker, NavigationControl, Source } from 'react-map-gl/maplibre'
 import type { Destination, MapState, MemberStatus } from '../types/index'
@@ -26,6 +26,25 @@ export default function DestinationMap({
   onPickDestination,
 }: DestinationMapProps) {
   const mapRef = useRef<MapRef>(null)
+
+  // 保存した目的地が変わったとき（保存した・ほかの端末で変わった）と、viewRevision が上がったときは、その場所を映す。
+  // 地図を作り直す（key を変える）と、見た目とタイルを読み直して一瞬真っ白になるので、作ったまま動かす（#99）
+  const savedLat = state?.destination?.lat
+  const savedLng = state?.destination?.lng
+  // 保存した目的地をもう映したか。初めから届いていれば、初めの表示（initialViewState）で映している
+  const hasShownSavedRef = useRef(savedLat !== undefined)
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || savedLat === undefined || savedLng === undefined) return
+    const center: [number, number] = [savedLng, savedLat]
+    if (!hasShownSavedRef.current) {
+      // 部屋を開いて初めて届いたときは、動きを見せずにその場所を映す
+      hasShownSavedRef.current = true
+      map.jumpTo({ center, zoom: 14 })
+      return
+    }
+    map.flyTo({ center, zoom: 14 })
+  }, [savedLat, savedLng, viewRevision])
   const pointerRef = useRef<{
     lastX: number
     lastY: number
@@ -94,7 +113,6 @@ export default function DestinationMap({
     <div className={styles['destination-map']}>
       <Map
         ref={mapRef}
-        key={`${state?.destination?.lat ?? 'none'},${state?.destination?.lng ?? 'none'}:${viewRevision}`}
         initialViewState={{
           longitude: destination?.lng ?? 140.8824,
           latitude: destination?.lat ?? 38.2606,
