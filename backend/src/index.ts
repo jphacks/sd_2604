@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { findInvalidSyncField, isValidDelayAdjustment } from './validate';
 
 interface CloudflareBindings {
   meetpoint_rooms?: KVNamespace;
@@ -343,6 +344,8 @@ app.post('/api/rooms/:roomId/sync', async (c) => {
     targetLat?: number;
     targetLng?: number;
   }>();
+  const invalidField = findInvalidSyncField(body);
+  if (invalidField) return c.json({ success: false, message: `Invalid ${invalidField}` }, 400);
 
   const room = await getRoomById(roomId, c.env);
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
@@ -401,7 +404,10 @@ app.post('/api/rooms/:roomId/sync', async (c) => {
 
 app.post('/api/rooms/:roomId/delay', async (c) => {
   const roomId = c.req.param('roomId');
-  const { userId, addMinutes } = await c.req.json<{ userId: string; addMinutes: number }>();
+  const { userId, addMinutes } = await c.req.json<{ userId: string; addMinutes: unknown }>();
+  if (!isValidDelayAdjustment(addMinutes)) {
+    return c.json({ success: false, message: 'Invalid addMinutes' }, 400);
+  }
 
   const room = await getRoomById(roomId, c.env);
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
