@@ -131,7 +131,9 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
     >
       <MemberLocationSharing
         apiClient={apiClient}
-        destination={destination}
+        // 選び直している途中の場所（destination）ではなく、保存した目的地を渡す。途中の場所でジャミングを決めると、
+        // 保存した目的地から遠くても、選んでいる場所の近くにいれば正確な位置を送ってしまう（#96）
+        destination={mapState?.destination ?? null}
         roomId={roomId}
         userId={participant?.id}
         userName={participant?.name}
