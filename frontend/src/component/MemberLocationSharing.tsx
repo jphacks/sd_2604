@@ -7,6 +7,7 @@ import styles from './MemberLocationSharing.module.css'
 
 interface MemberLocationSharingProps {
   apiClient: MapApiClient
+  /** ルームに保存した目的地。ジャミングの判定の基準にするので、選び直している途中の場所は渡さない（#96） */
   destination: Destination | null
   roomId?: string | null
   userId?: string
