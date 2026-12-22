@@ -5,6 +5,7 @@ import { useRef, type MouseEvent as ReactMouseEvent } from 'react'
 import type { MapRef } from 'react-map-gl/maplibre'
 import Map, { Layer, Marker, NavigationControl, Source } from 'react-map-gl/maplibre'
 import type { Destination, MapState, MemberStatus } from '../types/index'
+import { OVERVIEW_CENTER, OVERVIEW_ZOOM, PLACE_ZOOM } from '../utils/mapDefaults'
 import { formatBearing, formatDistance, getStraightLineDistanceMetres } from '../utils/mapMath'
 import styles from './DestinationMap.module.css'
 
@@ -95,10 +96,11 @@ export default function DestinationMap({
       <Map
         ref={mapRef}
         key={`${state?.destination?.lat ?? 'none'},${state?.destination?.lng ?? 'none'}:${viewRevision}`}
+        // 目的地がまだないときは、決まった場所ではなく日本全体を映す
         initialViewState={{
-          longitude: destination?.lng ?? 140.8824,
-          latitude: destination?.lat ?? 38.2606,
-          zoom: 14,
+          longitude: destination?.lng ?? OVERVIEW_CENTER.lng,
+          latitude: destination?.lat ?? OVERVIEW_CENTER.lat,
+          zoom: destination ? PLACE_ZOOM : OVERVIEW_ZOOM,
         }}
         mapStyle="https://tiles.openfreemap.org/styles/liberty"
         cursor={isPickingOnMap ? 'crosshair' : undefined}
