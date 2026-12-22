@@ -12,11 +12,26 @@ interface CreateRoomPageProps {
   onRoomCreated: (roomId: string, participant: { id: string; name: string }) => void
 }
 
+// 集合日時の入力欄（datetime-local）は、タイムゾーンのない端末の時刻（例: 2026-12-14T13:00）を扱う。
+// toISOString() は UTC なので、そのまま入れると日本では 9 時間前の時刻になる（#69）
+function toLocalInputValue(date: Date): string {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
+/** 集合日時の初期値。次の正時（端末の時刻） */
 function createInitialMeetingTime(): string {
   const date = new Date()
-  date.setHours(date.getHours() + 1)
-  date.setMinutes(0, 0, 0)
-  return date.toISOString().slice(0, 16)
+  date.setHours(date.getHours() + 1, 0, 0, 0)
+  return toLocalInputValue(date)
+}
+
+/**
+ * 入力欄の値（端末の時刻）を、サーバーに送る UTC の ISO 文字列にする。集合時刻をあとから変えるとき（MeetingTimeSettings）と同じ形。
+ * タイムゾーンのないまま送ると、サーバーは UTC として扱うので、ルームの期限などが 9 時間ずれる
+ */
+function toMeetingTimeForServer(inputValue: string): string {
+  const date = new Date(inputValue)
+  return Number.isFinite(date.getTime()) ? date.toISOString() : new Date(createInitialMeetingTime()).toISOString()
 }
 
 export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomPageProps) {
@@ -91,7 +106,7 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
         targetName: placeName.trim(),
         targetLat: selected.lat,
         targetLng: selected.lng,
-        meetingTime: meetingTime || createInitialMeetingTime(),
+        meetingTime: toMeetingTimeForServer(meetingTime),
         destinationName: placeName.trim(),
         destinationAddress: addressText.trim() || selected.address || null,
         ownerId,
