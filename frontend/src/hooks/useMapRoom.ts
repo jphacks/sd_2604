@@ -97,7 +97,8 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
       setMapState((current) => ({
         destination: { lat: updatedDestination.lat, lng: updatedDestination.lng },
         destinationName: updatedDestination.name ?? current?.destinationName ?? null,
-        destinationAddress: updatedDestination.address ?? current?.destinationAddress ?? null,
+        // 住所は消すこともある（地図で選び直したとき）ので、サーバーが返した値をそのまま使う
+        destinationAddress: updatedDestination.address ?? null,
         meetingTime: current?.meetingTime ?? null,
         ownerId: current?.ownerId ?? null,
         members: current?.members ?? [],

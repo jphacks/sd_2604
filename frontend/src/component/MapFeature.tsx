@@ -83,6 +83,8 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
     <RoomLayout
       roomId={roomId}
       meetingTime={meetingTime ?? undefined}
+      destinationName={mapState?.destinationName ?? roomInfo?.meetingPlace ?? null}
+      destinationAddress={mapState?.destinationAddress ?? null}
       connectionLabel={connectionError ? 'Disconnected' : mapState ? 'Active' : 'Connecting'}
       connectionError={connectionError}
       meetingTimeControl={
