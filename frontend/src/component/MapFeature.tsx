@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import '../App.css'
 import { useMapRoom } from '../hooks/useMapRoom'
-import DestinationMap from './DestinationMap'
 import DestinationSettings from './DestinationSettings'
 import LeaveRoomDialog from './LeaveRoomDialog'
 import type { MapApiClient } from './MapApiClient'
+import MapView from './MapView'
 import MeetingTimeSettings from './MeetingTimeSettings'
 import MemberLocationSharing from './MemberLocationSharing'
 import MemberStatusPanel from './MemberStatusPanel'
@@ -111,7 +111,7 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
         />
       }
       map={
-        <DestinationMap
+        <MapView
           state={mapState}
           destination={destination}
           isPickingOnMap={isPickingOnMap}

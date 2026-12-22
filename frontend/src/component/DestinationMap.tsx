@@ -10,12 +10,14 @@ import styles from './DestinationMap.module.css'
 
 setWorkerUrl(mapLibreWorkerUrl)
 
-interface DestinationMapProps {
+export interface DestinationMapProps {
   state: MapState | null
   destination: Destination | null
   isPickingOnMap: boolean
   viewRevision: number
   onPickDestination: (destination: Destination) => void
+  /** 地図を作れなかったとき（WebGL2 が使えないなど）に呼ぶ。#66 */
+  onMapError?: () => void
 }
 
 export default function DestinationMap({
@@ -24,6 +26,7 @@ export default function DestinationMap({
   isPickingOnMap,
   viewRevision,
   onPickDestination,
+  onMapError,
 }: DestinationMapProps) {
   const mapRef = useRef<MapRef>(null)
   const pointerRef = useRef<{
@@ -94,6 +97,16 @@ export default function DestinationMap({
     <div className={styles['destination-map']}>
       <Map
         ref={mapRef}
+        onError={(event) => {
+          // 地図そのものを作れなかったとき（WebGL2 が使えないなど）は target が null で届く。
+          // それ以外（タイルの読み込みの失敗など）は今までどおりログに出すだけにする
+          if (event.target) {
+            console.error(event.error)
+            return
+          }
+          console.warn('地図を表示できないため、簡易の地図に切り替えます', event.error)
+          onMapError?.()
+        }}
         key={`${state?.destination?.lat ?? 'none'},${state?.destination?.lng ?? 'none'}:${viewRevision}`}
         initialViewState={{
           longitude: destination?.lng ?? 140.8824,
