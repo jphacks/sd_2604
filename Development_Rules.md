@@ -27,13 +27,15 @@ Reactに依存しない純粋な関数の置き場。
 
 ## バックエンド
 バックエンドは `backend/` 配下の Cloudflare Workers + Hono で構成する。
-実装の中心は `backend/src/index.ts` で、HTTP API の定義・バリデーション・状態更新・KV への永続化をまとめて扱う。
+実装の中心は `backend/src/index.ts` で、HTTP API の定義・バリデーション・状態更新・永続化（ルームごとの Durable Object）をまとめて扱う。
 
 ### 基本方針
 - ルートは `Hono` で作成し、全体で `cors()` を有効化する。
 - 主要な状態は `room` 単位で扱い、`members` の配列/オブジェクトを含む JSON を返す。
-- 本番では Cloudflare KV の `meetpoint_rooms` を使い、キーは `room:{roomId}` の形式で保存する。
-- ローカル開発時のみ `roomsStore` のようなメモリ上の保管を使ってよいが、本番互換の設計を優先する。
+- ルームは、ルームごとの Durable Object（`RoomObject`、`idFromName(roomId)`）のストレージに保存する。`wrangler dev` でもそのまま動くので、メモリ上の保管は使わない。
+- `/api/rooms/:roomId` 以下の API は、Worker がそのルームの Durable Object に回し、1 件ずつ順番に処理する。ルームを読んでから書くまでの間に、ほかの更新が割り込まないようにするため（同時に届いた位置の送信が互いの更新を上書きしていた。#35）。
+- ルームの期限（`expiresAt`）は Durable Object の alarm で消す。
+- KV の `meetpoint_rooms` は、Durable Objects に移す前に作ったルームを引き継ぐためだけに読む。新しく書き込まない。
 
 ### API設計
 現在の実装に合わせて、ルーム管理系のエンドポイントは次の形を基本とする。
