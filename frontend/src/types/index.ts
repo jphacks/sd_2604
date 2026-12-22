@@ -23,7 +23,10 @@ export interface MemberStatus {
   bearingDegrees?: number | null
   locationJammed?: boolean
   isWithin500m: boolean
+  /** 到着済みか。サーバーが位置の同期のたびに、ルームの目的地からの距離で判定する（utils/arrival.ts） */
   status: 'on_the_way' | 'arrived'
+  /** 到着と判定された時刻 (ISO 8601)。未到着・目的地の変更後は null */
+  arrivedAt?: string | null
   updatedAt: string
 }
 

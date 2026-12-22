@@ -23,6 +23,8 @@ interface MemberStatus {
   locationJammed?: boolean;
   isWithin500m: boolean;
   status: 'on_the_way' | 'arrived';
+  /** 到着と判定した時刻。集合時刻に間に合ったかの判定に使う。未到着・目的地の変更後は null */
+  arrivedAt?: string | null;
   updatedAt: string;
 }
 
@@ -44,6 +46,11 @@ interface Room {
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 const MIN_ROOM_GRACE_MS = 60 * 60 * 1000;
 const MIN_KV_TTL_SECONDS = 60;
+
+/** 目的地からこの距離以内に入ったら到着とする（GPS の誤差を見込む）。フロントの ARRIVAL_RADIUS_METRES と同じ値 */
+const ARRIVAL_RADIUS_METRES = 50;
+/** 到着した人は、GPS のぶれで到着と移動中を行き来しないよう、この距離を超えて離れるまで到着のままにする */
+const DEPARTURE_RADIUS_METRES = 100;
 
 const roomsStore: Record<string, Room> = {};
 
@@ -195,6 +202,7 @@ app.post('/api/rooms', async (c) => {
       locationJammed: false,
       isWithin500m: false,
       status: 'on_the_way',
+      arrivedAt: null,
       updatedAt: nowIso,
     };
 
@@ -261,6 +269,7 @@ app.post('/api/rooms/:roomId/join', async (c) => {
     locationJammed: existingMember?.locationJammed ?? false,
     isWithin500m: existingMember?.isWithin500m ?? false,
     status: existingMember?.status ?? 'on_the_way',
+    arrivedAt: existingMember?.arrivedAt ?? null,
     updatedAt: new Date().toISOString(),
   };
 
@@ -350,9 +359,9 @@ app.post('/api/rooms/:roomId/sync', async (c) => {
     return c.json({ success: false, message: 'Member not in room' }, 404);
   }
 
-  const targetLat = body.targetLat ?? room.targetLat;
-  const targetLng = body.targetLng ?? room.targetLng;
-  const distance = getDistanceMetres(body.userLat, body.userLng, targetLat, targetLng);
+  // ルームに保存した目的地を基準にする。端末が送る目的地（targetLat・targetLng）は、目的地を変えた直後や
+  // オーナーが候補をプレビューしている間は、保存した目的地と違うことがある。
+  const distance = getDistanceMetres(body.userLat, body.userLng, room.targetLat, room.targetLng);
   const isWithin500m = distance <= 500;
   const current = room.members[body.userId] ?? {
     id: body.userId,
@@ -370,6 +379,14 @@ app.post('/api/rooms/:roomId/sync', async (c) => {
     updatedAt: new Date().toISOString(),
   } as MemberStatus;
 
+  const locationJammed = body.locationJammed ?? current.locationJammed ?? false;
+  // ジャミング中の位置は格子の中心で、実際の位置とは数百 m ずれる（目的地から 500m 以上離れているときだけ
+  // ジャミングする）ので、到着にしない。
+  const wasArrived = current.status === 'arrived';
+  const arrived =
+    !locationJammed && distance <= (wasArrived ? DEPARTURE_RADIUS_METRES : ARRIVAL_RADIUS_METRES);
+  const nowIso = new Date().toISOString();
+
   room.members[body.userId] = {
     ...current,
     id: body.userId,
@@ -380,10 +397,12 @@ app.post('/api/rooms/:roomId/sync', async (c) => {
     etaMinutes: body.etaMinutes ?? current.etaMinutes ?? null,
     paceIsEstimated: body.paceIsEstimated ?? current.paceIsEstimated ?? false,
     bearingDegrees: body.bearingDegrees ?? current.bearingDegrees ?? null,
-    locationJammed: body.locationJammed ?? current.locationJammed ?? false,
+    locationJammed,
     isWithin500m,
-    status: distance <= 10 ? 'arrived' : 'on_the_way',
-    updatedAt: new Date().toISOString(),
+    status: arrived ? 'arrived' : 'on_the_way',
+    // 到着した時刻は、離れるまで最初の値を保つ（集合時刻を過ぎても「間に合った」と分かるように）。
+    arrivedAt: arrived ? current.arrivedAt ?? nowIso : null,
+    updatedAt: nowIso,
   };
   await saveRoom(room, c.env);
 
@@ -439,6 +458,14 @@ app.put('/api/rooms/:roomId/destination', async (c) => {
     body.lng > 180
   ) {
     return c.json({ success: false, error: 'Invalid destination coordinates' }, 400);
+  }
+
+  // 目的地が動いたら、前の目的地への到着は取り消す（次の位置の同期で、新しい目的地を基準に判定し直す）。
+  if (body.lat !== room.targetLat || body.lng !== room.targetLng) {
+    for (const member of Object.values(room.members)) {
+      member.status = 'on_the_way';
+      member.arrivedAt = null;
+    }
   }
 
   room.targetLat = body.lat;
