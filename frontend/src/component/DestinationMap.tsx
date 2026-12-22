@@ -5,6 +5,7 @@ import { useRef, type MouseEvent as ReactMouseEvent } from 'react'
 import type { MapRef } from 'react-map-gl/maplibre'
 import Map, { Layer, Marker, NavigationControl, Source } from 'react-map-gl/maplibre'
 import type { Destination, MapState, MemberStatus } from '../types/index'
+import { showLocalPlaceNames } from '../utils/mapLabels'
 import { formatBearing, formatDistance, getStraightLineDistanceMetres } from '../utils/mapMath'
 import styles from './DestinationMap.module.css'
 
@@ -102,6 +103,7 @@ export default function DestinationMap({
         }}
         mapStyle="https://tiles.openfreemap.org/styles/liberty"
         cursor={isPickingOnMap ? 'crosshair' : undefined}
+        onStyleData={(event) => showLocalPlaceNames(event.target)}
       >
       {radiusArea && (
         <Source id="privacy-radius" type="geojson" data={radiusArea}>
