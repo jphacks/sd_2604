@@ -10,6 +10,13 @@
       rel="stylesheet"
     />
     <title>Motsuku</title>
+    <script>
+      // 前のアドレス（sd2604-frontend.pages.dev）で開かれたら、新しいアドレスに移る。
+      // 共有された部屋のリンク（?room=...）も、そのまま新しいアドレスで開く（#55）
+      if (location.hostname === 'sd2604-frontend.pages.dev') {
+        location.replace('https://motsuku.pages.dev' + location.pathname + location.search + location.hash)
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
