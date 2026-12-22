@@ -129,12 +129,15 @@
 
 @media (max-width: 640px) {
   .meeting-time-settings {
+    /* PC 用の left: -50% を打ち消す。スマホでは「集合時刻」の文字が画面の左外に出ていた（#67） */
+    left: 0;
     width: 100%;
   }
 
   .meeting-time-settings__trigger {
     display: flex;
-    width: 100%;
+    /* 左右の margin -6px と合わせて、文字の両端を上の行（ロゴと日付）の両端にそろえる */
+    width: calc(100% + 12px);
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
