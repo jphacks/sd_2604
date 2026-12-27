@@ -81,6 +81,18 @@ export class MapApiClient {
     }
   }
 
+  async deleteRoom(roomId: string, userId: string): Promise<void> {
+    const response = await this.request(`${this.baseUrl}/api/rooms/${encodeURIComponent(roomId)}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId }),
+    })
+
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`Delete room failed: ${response.status}`)
+    }
+  }
+
   async getMapState(roomId?: string | null): Promise<MapState> {
     const endpoint = roomId ? `${this.baseUrl}/api/rooms/${encodeURIComponent(roomId)}/map-state` : `${this.baseUrl}/api/map-state`
     const response = await this.request(endpoint)

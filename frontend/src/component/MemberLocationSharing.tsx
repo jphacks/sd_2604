@@ -12,7 +12,10 @@ interface MemberLocationSharingProps {
   userId?: string
   userName?: string
   isLeaving?: boolean
+  isDeletingRoom?: boolean
+  isOwner?: boolean
   onRequestLeave?: () => void
+  onRequestDeleteRoom?: () => void
 }
 
 export default function MemberLocationSharing({
@@ -22,7 +25,10 @@ export default function MemberLocationSharing({
   userId,
   userName = '自分',
   isLeaving = false,
+  isDeletingRoom = false,
+  isOwner = false,
   onRequestLeave,
+  onRequestDeleteRoom,
 }: MemberLocationSharingProps) {
   const [participantId] = useState(userId ?? getOrCreateParticipantId(roomId))
   const displayName = (userName || '自分').trim() || getStoredParticipantName('自分', roomId)
@@ -37,18 +43,20 @@ export default function MemberLocationSharing({
     jamOutsideRadiusRef.current = jamOutsideRadius
   }, [jamOutsideRadius])
 
+  const isRoomActionBusy = isLeaving || isDeletingRoom
+
   useEffect(() => {
-    if (isLeaving) return
+    if (isRoomActionBusy) return
     if (displayName) {
       saveLastParticipantName(displayName)
       if (roomId) {
         writeRoomParticipant(roomId, { id: participantId, name: displayName })
       }
     }
-  }, [displayName, isLeaving, participantId, roomId])
+  }, [displayName, isRoomActionBusy, participantId, roomId])
 
   useEffect(() => {
-    if (!isSharing || isLeaving || destinationLat === undefined || destinationLng === undefined) return
+    if (!isSharing || isRoomActionBusy || destinationLat === undefined || destinationLng === undefined) return
 
     const target = { lat: destinationLat, lng: destinationLng }
     const locationService = new MemberLocationService()
@@ -124,7 +132,7 @@ export default function MemberLocationSharing({
       disposed = true
       if (watchId !== null) navigator.geolocation.clearWatch(watchId)
     }
-  }, [apiClient, destinationLat, destinationLng, displayName, isLeaving, isSharing, participantId, roomId])
+  }, [apiClient, destinationLat, destinationLng, displayName, isRoomActionBusy, isSharing, participantId, roomId])
 
   const handleToggleSharing = (nextSharing: boolean) => {
     if (nextSharing) {
@@ -171,15 +179,29 @@ export default function MemberLocationSharing({
           </label>
         </div>
 
-        {roomId && onRequestLeave && (
-          <button
-            type="button"
-            className={styles.leaveButton}
-            onClick={onRequestLeave}
-            disabled={isLeaving}
-          >
-            退室する
-          </button>
+        {roomId && (onRequestLeave || (isOwner && onRequestDeleteRoom)) && (
+          <div className={styles.actionButtons}>
+            {isOwner && onRequestDeleteRoom && (
+              <button
+                type="button"
+                className={styles.deleteRoomButton}
+                onClick={onRequestDeleteRoom}
+                disabled={isRoomActionBusy}
+              >
+                ルームを削除
+              </button>
+            )}
+            {onRequestLeave && (
+              <button
+                type="button"
+                className={styles.leaveButton}
+                onClick={onRequestLeave}
+                disabled={isRoomActionBusy}
+              >
+                退室する
+              </button>
+            )}
+          </div>
         )}
       </div>
 

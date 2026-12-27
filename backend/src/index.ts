@@ -328,6 +328,46 @@ app.post('/api/rooms/:roomId/leave', async (c) => {
   });
 });
 
+app.delete('/api/rooms/:roomId', async (c) => {
+  const roomId = c.req.param('roomId');
+  let bodyUserId = '';
+
+  const contentType = c.req.header('content-type') ?? '';
+  if (contentType.includes('application/json')) {
+    try {
+      const body = await c.req.json<{ userId?: unknown }>();
+      if (typeof body.userId === 'string') {
+        bodyUserId = body.userId.trim();
+      }
+    } catch {
+      return c.json({ success: false, error: 'Invalid payload' }, 400);
+    }
+  }
+
+  const queryUserId = c.req.query('userId')?.trim() ?? '';
+  const userId = bodyUserId || queryUserId;
+  if (!userId) {
+    return c.json({ success: false, error: 'userId is required' }, 400);
+  }
+
+  const room = await getRoomById(roomId, c.env);
+  if (!room) {
+    return c.json({ success: false, message: 'Room not found' }, 404);
+  }
+
+  if (room.ownerId && userId !== room.ownerId) {
+    return c.json({ success: false, error: 'Only room owner can delete room' }, 403);
+  }
+
+  await deleteRoom(roomId, c.env);
+
+  return c.json({
+    success: true,
+    roomDeleted: true,
+    roomId,
+  });
+});
+
 app.post('/api/rooms/:roomId/sync', async (c) => {
   const roomId = c.req.param('roomId');
   const body = await c.req.json<{

@@ -1,0 +1,30 @@
+.footer {
+  width: 100%;
+  padding: 12px 16px;
+  text-align: center;
+  color: #63736b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.compact {
+  padding: 8px 18px 10px;
+  border-top: 1px solid #edf0eb;
+  background: #fafaf6;
+  font-size: 11.5px;
+}
+
+.text {
+  margin: 0;
+}
+
+.link {
+  color: #237765;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.link:hover {
+  color: #1a5c4e;
+}

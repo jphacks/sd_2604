@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { getDeviceId, getStoredParticipantName, readRoomOwnerId, writeRoomOwnerId, writeRoomParticipant } from '../utils/storage'
+import AppFooter from './AppFooter'
 import styles from './EntryPage.module.css'
 import type { MapApiClient } from './MapApiClient'
 
@@ -83,6 +84,7 @@ export default function JoinRoomPage({ roomId, apiClient, onJoinSuccess }: JoinR
             {isJoining ? '参加中...' : '部屋に参加'}
           </button>
         </form>
+        <AppFooter />
       </div>
     </div>
   )
