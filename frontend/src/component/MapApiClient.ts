@@ -1,4 +1,5 @@
 import type { Destination, DestinationInput, LocationSyncPayload, MapState } from '../types/index'
+import { readRoomAuthToken } from '../utils/storage'
 
 export interface CreateRoomRequest {
   title: string
@@ -20,6 +21,7 @@ export interface JoinRoomRequest {
 export interface CreateRoomResponse {
   success: boolean
   roomId?: string
+  authToken?: string
   room?: {
     id: string
     title: string
@@ -41,6 +43,15 @@ export class MapApiClient {
     this.request = request.bind(globalThis)
   }
 
+  private buildJsonHeaders(roomId?: string | null): Record<string, string> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    const token = readRoomAuthToken(roomId)
+    if (token) {
+      headers['X-Room-Token'] = token
+    }
+    return headers
+  }
+
   async createRoom(payload: CreateRoomRequest): Promise<CreateRoomResponse> {
     const response = await this.request(`${this.baseUrl}/api/rooms`, {
       method: 'POST',
@@ -55,10 +66,10 @@ export class MapApiClient {
     return (await response.json()) as CreateRoomResponse
   }
 
-  async joinRoom(roomId: string, payload: JoinRoomRequest): Promise<{ success: boolean; userId?: string; userName?: string; room?: { id: string; ownerId?: string | null } }> {
+  async joinRoom(roomId: string, payload: JoinRoomRequest): Promise<{ success: boolean; userId?: string; userName?: string; authToken?: string; room?: { id: string; ownerId?: string | null } }> {
     const response = await this.request(`${this.baseUrl}/api/rooms/${encodeURIComponent(roomId)}/join`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: this.buildJsonHeaders(roomId),
       body: JSON.stringify(payload),
     })
 
@@ -66,13 +77,13 @@ export class MapApiClient {
       throw new Error(`Join room failed: ${response.status}`)
     }
 
-    return (await response.json()) as { success: boolean; userId?: string; userName?: string; room?: { id: string; ownerId?: string | null } }
+    return (await response.json()) as { success: boolean; userId?: string; userName?: string; authToken?: string; room?: { id: string; ownerId?: string | null } }
   }
 
   async leaveRoom(roomId: string, userId: string): Promise<void> {
     const response = await this.request(`${this.baseUrl}/api/rooms/${encodeURIComponent(roomId)}/leave`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: this.buildJsonHeaders(roomId),
       body: JSON.stringify({ userId }),
     })
 
@@ -113,7 +124,7 @@ export class MapApiClient {
       : `${this.baseUrl}/api/destination`
     const response = await this.request(endpoint, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: this.buildJsonHeaders(roomId),
       body: JSON.stringify(destination),
     })
     if (!response.ok) throw new Error(`Destination update failed: ${response.status}`)
@@ -135,7 +146,7 @@ export class MapApiClient {
       : `${this.baseUrl}/api/meeting-time`
     const response = await this.request(endpoint, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: this.buildJsonHeaders(roomId),
       body: JSON.stringify({ meetingTime, userId: userId ?? null }),
     })
     if (!response.ok) throw new Error(`Meeting time update failed: ${response.status}`)
@@ -154,7 +165,7 @@ export class MapApiClient {
       : `${this.baseUrl}/api/location/sync`
     const response = await this.request(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: this.buildJsonHeaders(roomId),
       body: JSON.stringify(payload),
     })
     if (!response.ok) throw new Error(`Location sync failed: ${response.status}`)
@@ -165,7 +176,7 @@ export class MapApiClient {
 
     const response = await this.request(`${this.baseUrl}/api/rooms/${encodeURIComponent(roomId)}/delay`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: this.buildJsonHeaders(roomId),
       body: JSON.stringify({ userId, addMinutes }),
     })
 

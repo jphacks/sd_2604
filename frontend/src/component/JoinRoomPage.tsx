@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { getDeviceId, getStoredParticipantName, readRoomOwnerId, writeRoomOwnerId, writeRoomParticipant } from '../utils/storage'
+import { getDeviceId, getStoredParticipantName, readRoomOwnerId, writeRoomAuthToken, writeRoomOwnerId, writeRoomParticipant } from '../utils/storage'
 import styles from './EntryPage.module.css'
 import type { MapApiClient } from './MapApiClient'
 
@@ -39,6 +39,9 @@ export default function JoinRoomPage({ roomId, apiClient, onJoinSuccess }: JoinR
         writeRoomParticipant(roomId, roomParticipant)
         if (persistedOwnerId) {
           writeRoomOwnerId(roomId, persistedOwnerId)
+        }
+        if (joined.authToken) {
+          writeRoomAuthToken(roomId, joined.authToken)
         }
       }
       
