@@ -1,9 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Destination } from '../types/index'
+import { getStraightLineDistanceMetres } from '../utils/mapMath'
 import { getStoredParticipantName, getOrCreateParticipantId, writeRoomParticipant, saveLastParticipantName } from '../utils/storage'
 import type { MapApiClient } from './MapApiClient'
 import { MemberLocationService } from './MemberLocationService'
 import styles from './MemberLocationSharing.module.css'
+
+const SYNC_INTERVAL_MS = 8000
+const SYNC_MOVE_THRESHOLD_METRES = 15
+const MIN_MOVE_SYNC_INTERVAL_MS = 3000
+
+interface LastSyncState {
+  timestamp: number
+  lat: number
+  lng: number
+  jamOutsideRadius: boolean
+}
 
 interface MemberLocationSharingProps {
   apiClient: MapApiClient
@@ -55,6 +67,23 @@ export default function MemberLocationSharing({
     let disposed = false
     let watchId: number | null = null
     let isUsingLowAccuracy = false
+    let lastSync: LastSyncState | null = null
+    let isSyncInFlight = false
+
+    const shouldSyncPosition = (lat: number, lng: number, now: number, jamEnabled: boolean): boolean => {
+      if (!lastSync) return true
+      if (lastSync.jamOutsideRadius !== jamEnabled) return true
+      const elapsed = now - lastSync.timestamp
+      if (elapsed >= SYNC_INTERVAL_MS) return true
+      if (elapsed >= MIN_MOVE_SYNC_INTERVAL_MS) {
+        const movedMetres = getStraightLineDistanceMetres(
+          { lat: lastSync.lat, lng: lastSync.lng },
+          { lat, lng },
+        )
+        return movedMetres >= SYNC_MOVE_THRESHOLD_METRES
+      }
+      return false
+    }
 
     const startWatching = (enableHighAccuracy: boolean) => {
       if (disposed) return
@@ -63,6 +92,15 @@ export default function MemberLocationSharing({
       watchId = navigator.geolocation.watchPosition(
         (position) => {
           if (disposed) return
+
+          const now = Date.now()
+          const jamEnabled = jamOutsideRadiusRef.current
+          if (
+            isSyncInFlight ||
+            !shouldSyncPosition(position.coords.latitude, position.coords.longitude, now, jamEnabled)
+          ) {
+            return
+          }
 
           const sample = {
             latitude: position.coords.latitude,
@@ -77,8 +115,16 @@ export default function MemberLocationSharing({
             displayName,
             sample,
             target,
-            jamOutsideRadiusRef.current,
+            jamEnabled,
           )
+
+          lastSync = {
+            timestamp: now,
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+            jamOutsideRadius: jamEnabled,
+          }
+          isSyncInFlight = true
 
           void apiClient
             .syncLocation(roomId, update.payload)
@@ -87,6 +133,9 @@ export default function MemberLocationSharing({
             })
             .catch(() => {
               if (!disposed) setErrorMessage('位置を送信できません。通信を確認しています。')
+            })
+            .finally(() => {
+              isSyncInFlight = false
             })
         },
         (error) => {
