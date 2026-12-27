@@ -3,10 +3,39 @@ import { cors } from 'hono/cors';
 
 interface CloudflareBindings {
   meetpoint_rooms?: KVNamespace;
+  ALLOWED_ORIGINS?: string;
+}
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://sd2604-frontend.pages.dev',
+  'https://motsuku.pages.dev',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+
+function getAllowedOrigins(env?: CloudflareBindings): Set<string> {
+  const allowed = new Set(DEFAULT_ALLOWED_ORIGINS);
+  if (env?.ALLOWED_ORIGINS) {
+    for (const item of env.ALLOWED_ORIGINS.split(',')) {
+      const trimmed = item.trim();
+      if (trimmed) allowed.add(trimmed);
+    }
+  }
+  return allowed;
 }
 
 const app = new Hono<{ Bindings: CloudflareBindings }>();
-app.use('*', cors());
+app.use(
+  '*',
+  cors({
+    origin: (origin, c) => {
+      if (!origin) return '';
+      return getAllowedOrigins(c.env).has(origin) ? origin : '';
+    },
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Room-Token'],
+    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  }),
+);
 
 app.get('/', (c) => c.text('Backend API is running!'));
 
@@ -39,27 +68,72 @@ interface Room {
   createdAt?: string;
   expiresAt?: string;
   members: Record<string, MemberStatus>;
+  memberTokens?: Record<string, string>;
 }
 
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_MEETING_TIME_OFFSET_MS = 7 * 24 * 60 * 60 * 1000;
 const MIN_ROOM_GRACE_MS = 60 * 60 * 1000;
 const MIN_KV_TTL_SECONDS = 60;
 
 const roomsStore: Record<string, Room> = {};
+
+function generateAuthToken(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function readRequestToken(headers: Headers): string {
+  const direct = headers.get('x-room-token')?.trim();
+  if (direct) return direct;
+  const auth = headers.get('authorization')?.trim() ?? '';
+  if (auth.toLowerCase().startsWith('bearer ')) {
+    return auth.slice(7).trim();
+  }
+  return '';
+}
+
+function verifyMemberToken(room: Room, userId: string | null | undefined, token: string): boolean {
+  if (!room.memberTokens) return true;
+  if (!userId) return false;
+  const expected = room.memberTokens[userId];
+  if (!expected) return false;
+  return token.length > 0 && token === expected;
+}
+
+function toPublicRoom(room: Room) {
+  const { memberTokens: _memberTokens, ...publicFields } = room;
+  return {
+    ...publicFields,
+    ownerId: room.ownerId ?? null,
+    members: Object.values(room.members),
+  };
+}
+
+function isMeetingTimeWithinLimit(meetingMs: number, createdAt?: string, nowMs: number = Date.now()): boolean {
+  const createdMs = createdAt ? Date.parse(createdAt) : Number.NaN;
+  const baseMs = Number.isFinite(createdMs) ? createdMs : nowMs;
+  return meetingMs <= baseMs + MAX_MEETING_TIME_OFFSET_MS;
+}
 
 function computeRoomExpiresAt(
   meetingTime: string | null | undefined,
   createdAt?: string,
   nowMs: number = Date.now(),
 ): string {
-  const meetingMs = meetingTime ? Date.parse(meetingTime) : Number.NaN;
-  if (Number.isFinite(meetingMs)) {
-    return new Date(Math.max(meetingMs + ROOM_TTL_MS, nowMs + MIN_ROOM_GRACE_MS)).toISOString();
-  }
-
   const createdMs = createdAt ? Date.parse(createdAt) : Number.NaN;
   const baseMs = Number.isFinite(createdMs) ? createdMs : nowMs;
-  return new Date(Math.max(baseMs + ROOM_TTL_MS, nowMs + MIN_ROOM_GRACE_MS)).toISOString();
+  const maxExpiresMs = baseMs + MAX_MEETING_TIME_OFFSET_MS + ROOM_TTL_MS;
+
+  const meetingMs = meetingTime ? Date.parse(meetingTime) : Number.NaN;
+  if (Number.isFinite(meetingMs)) {
+    const rawExpiresMs = Math.max(meetingMs + ROOM_TTL_MS, nowMs + MIN_ROOM_GRACE_MS);
+    return new Date(Math.min(rawExpiresMs, maxExpiresMs)).toISOString();
+  }
+
+  const rawExpiresMs = Math.max(baseMs + ROOM_TTL_MS, nowMs + MIN_ROOM_GRACE_MS);
+  return new Date(Math.min(rawExpiresMs, maxExpiresMs)).toISOString();
 }
 
 function getEffectiveExpiresAtMs(room: Room): number | null {
@@ -181,7 +255,13 @@ app.post('/api/rooms', async (c) => {
     const ownerId = (body.ownerId && body.ownerId.trim()) || `owner_${crypto.randomUUID()}`;
 
     const nowIso = new Date().toISOString();
+    const parsedMeetingMs = body.meetingTime ? Date.parse(body.meetingTime) : Number.NaN;
+    if (body.meetingTime && (!Number.isFinite(parsedMeetingMs) || !isMeetingTimeWithinLimit(parsedMeetingMs, nowIso))) {
+      return c.json({ success: false, error: 'Meeting time must be within 7 days' }, 400);
+    }
+
     const ownerName = body.ownerName?.trim() || 'オーナー';
+    const ownerToken = generateAuthToken();
     const ownerMember: MemberStatus = {
       id: ownerId,
       name: ownerName,
@@ -211,11 +291,12 @@ app.post('/api/rooms', async (c) => {
       createdAt: nowIso,
       expiresAt: computeRoomExpiresAt(body.meetingTime, nowIso),
       members: { [ownerId]: ownerMember },
+      memberTokens: { [ownerId]: ownerToken },
     };
 
     roomsStore[roomId] = newRoom;
     await saveRoom(newRoom, c.env);
-    return c.json({ success: true, roomId, room: newRoom });
+    return c.json({ success: true, roomId, authToken: ownerToken, room: toPublicRoom(newRoom) });
   } catch {
     return c.json({ success: false, error: 'Invalid payload' }, 400);
   }
@@ -229,12 +310,7 @@ app.get('/api/rooms/:roomId', async (c) => {
     return c.json({ success: false, message: 'Room not found' }, 404);
   }
 
-  return c.json({
-    ...room,
-    ownerId: room.ownerId ?? null,
-    targetName: room.targetName,
-    members: Object.values(room.members),
-  });
+  return c.json(toPublicRoom(room));
 });
 
 app.post('/api/rooms/:roomId/join', async (c) => {
@@ -244,10 +320,16 @@ app.post('/api/rooms/:roomId/join', async (c) => {
   const room = await getRoomById(roomId, c.env);
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
 
-  const userId = body.userId || 'user_' + Math.random().toString(36).substring(2, 9);
+  const userId = body.userId || 'user_' + crypto.randomUUID();
   const userName = body.userName || '参加者';
   const existingMember = room.members[userId];
+  const requestToken = readRequestToken(c.req.raw.headers);
 
+  if (existingMember && room.memberTokens?.[userId] && requestToken !== room.memberTokens[userId]) {
+    return c.json({ success: false, error: 'Invalid member token' }, 403);
+  }
+
+  const memberToken = room.memberTokens?.[userId] ?? generateAuthToken();
   const newMember: MemberStatus = {
     id: userId,
     name: userName,
@@ -265,16 +347,15 @@ app.post('/api/rooms/:roomId/join', async (c) => {
   };
 
   room.members[userId] = newMember;
+  room.memberTokens = { ...(room.memberTokens ?? {}), [userId]: memberToken };
   await saveRoom(room, c.env);
 
   return c.json({
     success: true,
     userId,
     userName,
-    room: {
-      ...room,
-      members: Object.values(room.members),
-    },
+    authToken: memberToken,
+    room: toPublicRoom(room),
   });
 });
 
@@ -297,7 +378,15 @@ app.post('/api/rooms/:roomId/leave', async (c) => {
     return c.json({ success: false, message: 'Room not found' }, 404);
   }
 
+  const token = readRequestToken(c.req.raw.headers);
+  if (!verifyMemberToken(room, userId, token)) {
+    return c.json({ success: false, error: 'Unauthorized member token' }, 403);
+  }
+
   delete room.members[userId];
+  if (room.memberTokens) {
+    delete room.memberTokens[userId];
+  }
   const remainingMembers = Object.values(room.members);
 
   if (remainingMembers.length === 0) {
@@ -321,10 +410,7 @@ app.post('/api/rooms/:roomId/leave', async (c) => {
     roomDeleted: false,
     ownerId: room.ownerId,
     members: remainingMembers,
-    room: {
-      ...room,
-      members: remainingMembers,
-    },
+    room: toPublicRoom(room),
   });
 });
 
@@ -348,6 +434,11 @@ app.post('/api/rooms/:roomId/sync', async (c) => {
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
   if (!room.members[body.userId]) {
     return c.json({ success: false, message: 'Member not in room' }, 404);
+  }
+
+  const token = readRequestToken(c.req.raw.headers);
+  if (!verifyMemberToken(room, body.userId, token)) {
+    return c.json({ success: false, error: 'Unauthorized member token' }, 403);
   }
 
   const targetLat = body.targetLat ?? room.targetLat;
@@ -392,10 +483,7 @@ app.post('/api/rooms/:roomId/sync', async (c) => {
     distanceMetres: Math.round(distance),
     isWithin500m,
     members: Object.values(room.members),
-    room: {
-      ...room,
-      members: Object.values(room.members),
-    },
+    room: toPublicRoom(room),
   });
 });
 
@@ -405,6 +493,11 @@ app.post('/api/rooms/:roomId/delay', async (c) => {
 
   const room = await getRoomById(roomId, c.env);
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
+
+  const token = readRequestToken(c.req.raw.headers);
+  if (!verifyMemberToken(room, userId, token)) {
+    return c.json({ success: false, error: 'Unauthorized member token' }, 403);
+  }
 
   if (room.members[userId]) {
     room.members[userId].delayMinutes += addMinutes;
@@ -423,8 +516,9 @@ app.put('/api/rooms/:roomId/destination', async (c) => {
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
 
   const body = await c.req.json<{ lat: unknown; lng: unknown; name?: unknown; address?: unknown; userId?: string | null }>();
+  const token = readRequestToken(c.req.raw.headers);
 
-  if (room.ownerId && body.userId !== room.ownerId) {
+  if ((room.ownerId && body.userId !== room.ownerId) || !verifyMemberToken(room, body.userId, token)) {
     return c.json({ success: false, error: 'Only room owner can update destination' }, 403);
   }
 
@@ -452,7 +546,7 @@ app.put('/api/rooms/:roomId/destination', async (c) => {
     destination: { lat: room.targetLat, lng: room.targetLng },
     destinationName: room.destinationName,
     destinationAddress: room.destinationAddress,
-    room: { ...room, members: Object.values(room.members) },
+    room: toPublicRoom(room),
   });
 });
 
@@ -462,8 +556,9 @@ app.put('/api/rooms/:roomId/meeting-time', async (c) => {
   if (!room) return c.json({ success: false, message: 'Room not found' }, 404);
 
   const body = await c.req.json<{ meetingTime: unknown; userId?: string | null }>();
+  const token = readRequestToken(c.req.raw.headers);
 
-  if (room.ownerId && body.userId !== room.ownerId) {
+  if ((room.ownerId && body.userId !== room.ownerId) || !verifyMemberToken(room, body.userId, token)) {
     return c.json({ success: false, error: 'Only room owner can update meeting time' }, 403);
   }
 
@@ -471,17 +566,22 @@ app.put('/api/rooms/:roomId/meeting-time', async (c) => {
     room.meetingTime = null;
     room.expiresAt = computeRoomExpiresAt(null, room.createdAt);
     await saveRoom(room, c.env);
-    return c.json({ success: true, meetingTime: null, room: { ...room, members: Object.values(room.members) } });
+    return c.json({ success: true, meetingTime: null, room: toPublicRoom(room) });
   }
 
   if (typeof body.meetingTime !== 'string' || !Number.isFinite(Date.parse(body.meetingTime))) {
     return c.json({ success: false, error: 'Invalid meeting time' }, 400);
   }
 
-  room.meetingTime = new Date(body.meetingTime).toISOString();
+  const meetingMs = Date.parse(body.meetingTime);
+  if (!isMeetingTimeWithinLimit(meetingMs, room.createdAt)) {
+    return c.json({ success: false, error: 'Meeting time must be within 7 days' }, 400);
+  }
+
+  room.meetingTime = new Date(meetingMs).toISOString();
   room.expiresAt = computeRoomExpiresAt(room.meetingTime, room.createdAt);
   await saveRoom(room, c.env);
-  return c.json({ success: true, meetingTime: room.meetingTime, room: { ...room, members: Object.values(room.members) } });
+  return c.json({ success: true, meetingTime: room.meetingTime, room: toPublicRoom(room) });
 });
 
 app.get('/api/rooms/:roomId/map-state', async (c) => {
