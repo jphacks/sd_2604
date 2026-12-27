@@ -45,6 +45,9 @@ export default function PlaceCandidateList({
           )
         })}
       </ul>
+      <p className={styles.attribution}>
+        出典：国土地理院 / Search by Photon (© OpenStreetMap contributors)
+      </p>
     </div>
   )
 }

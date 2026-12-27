@@ -1,0 +1,49 @@
+.footer {
+  width: 100%;
+  padding: 10px 14px 4px;
+  text-align: center;
+  color: #5e6f67;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.compact {
+  padding: 7px 16px 9px;
+  border-top: 1px solid #edf0eb;
+  background: #fafaf6;
+  font-size: 11px;
+}
+
+.links {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #237765;
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.linkButton:hover {
+  color: #195e50;
+}
+
+.separator {
+  color: #8c9a93;
+}
+
+.attribution {
+  margin: 3px 0 0;
+  color: #708078;
+  font-size: 10.5px;
+}
