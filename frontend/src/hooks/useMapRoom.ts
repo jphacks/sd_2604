@@ -3,6 +3,8 @@ import type { MapApiClient } from '../component/MapApiClient'
 import type { Destination, DestinationInput, MapState } from '../types/index'
 import { readRoomOwnerId, readRoomParticipant, writeRoomOwnerId } from '../utils/storage'
 
+const MAP_POLL_INTERVAL_MS = 5000
+
 interface UseMapRoomParams {
   apiClient: MapApiClient
   roomId?: string | null
@@ -55,8 +57,10 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
   useEffect(() => {
     if (isLeavingRoom) return
     let disposed = false
+    let intervalId: number | null = null
 
     const runRefresh = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       try {
         const nextState = await apiClient.getMapState(roomId)
         if (!disposed) {
@@ -68,12 +72,42 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
       }
     }
 
-    void runRefresh()
-    const intervalId = window.setInterval(() => void runRefresh(), 2000)
+    const startPolling = () => {
+      if (intervalId !== null) return
+      intervalId = window.setInterval(() => void runRefresh(), MAP_POLL_INTERVAL_MS)
+    }
+
+    const stopPolling = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId)
+        intervalId = null
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        stopPolling()
+      } else {
+        void runRefresh()
+        startPolling()
+      }
+    }
+
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+      void runRefresh()
+      startPolling()
+    }
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+    }
 
     return () => {
       disposed = true
-      window.clearInterval(intervalId)
+      stopPolling()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange)
+      }
     }
   }, [apiClient, isLeavingRoom, roomId])
 

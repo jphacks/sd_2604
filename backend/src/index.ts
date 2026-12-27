@@ -8,6 +8,84 @@ interface CloudflareBindings {
 const app = new Hono<{ Bindings: CloudflareBindings }>();
 app.use('*', cors());
 
+interface RateLimitEntry {
+  count: number;
+  resetAt: number;
+}
+
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const CREATE_ROOM_LIMIT_PER_WINDOW = 10;
+const MUTATION_LIMIT_PER_WINDOW = 60;
+const RATE_LIMIT_MAX_KEYS = 2000;
+const rateLimitStore = new Map<string, RateLimitEntry>();
+
+function getClientIp(headers: Headers): string {
+  const cfIp = headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+  const forwarded = headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  return forwarded || 'unknown';
+}
+
+function checkRateLimit(bucketKey: string, limit: number, nowMs: number = Date.now()): { allowed: boolean; retryAfterSeconds: number } {
+  if (rateLimitStore.size > RATE_LIMIT_MAX_KEYS) {
+    for (const [key, entry] of rateLimitStore.entries()) {
+      if (entry.resetAt <= nowMs) {
+        rateLimitStore.delete(key);
+      }
+    }
+  }
+
+  const existing = rateLimitStore.get(bucketKey);
+  if (!existing || existing.resetAt <= nowMs) {
+    rateLimitStore.set(bucketKey, { count: 1, resetAt: nowMs + RATE_LIMIT_WINDOW_MS });
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  if (existing.count >= limit) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((existing.resetAt - nowMs) / 1000)),
+    };
+  }
+
+  existing.count += 1;
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+// Worker インスタンス単位のレート制限（本番では Cloudflare WAF Rate Limiting ルールとも併用する）
+app.use('/api/rooms/*', async (c, next) => {
+  const method = c.req.method;
+  if (method === 'GET' || method === 'OPTIONS' || method === 'HEAD') {
+    await next();
+    return;
+  }
+
+  const ip = getClientIp(c.req.raw.headers);
+  const result = checkRateLimit(`mutation:${ip}`, MUTATION_LIMIT_PER_WINDOW);
+  if (!result.allowed) {
+    c.header('Retry-After', String(result.retryAfterSeconds));
+    return c.json({ success: false, error: 'Too many requests' }, 429);
+  }
+
+  await next();
+});
+
+app.use('/api/rooms', async (c, next) => {
+  if (c.req.method !== 'POST') {
+    await next();
+    return;
+  }
+
+  const ip = getClientIp(c.req.raw.headers);
+  const result = checkRateLimit(`create:${ip}`, CREATE_ROOM_LIMIT_PER_WINDOW);
+  if (!result.allowed) {
+    c.header('Retry-After', String(result.retryAfterSeconds));
+    return c.json({ success: false, error: 'Too many requests' }, 429);
+  }
+
+  await next();
+});
+
 app.get('/', (c) => c.text('Backend API is running!'));
 
 interface MemberStatus {

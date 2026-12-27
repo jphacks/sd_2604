@@ -53,6 +53,43 @@ const PHOTON_URL = 'https://photon.komoot.io/api/'
 const GSI_URL = 'https://msearch.gsi.go.jp/address-search/AddressSearch'
 const JAPAN_BBOX = '122,20,154,46'
 const MAX_CANDIDATES = 5
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000
+const SEARCH_CACHE_MAX_ENTRIES = 50
+
+interface CachedSearchEntry {
+  expiresAt: number
+  results: PlaceCandidate[]
+}
+
+const searchCache = new Map<string, CachedSearchEntry>()
+const inFlightSearches = new Map<string, Promise<PlaceCandidate[]>>()
+
+function buildSearchCacheKey(trimmedQuery: string, near: Destination | null): string {
+  const normalized = normalizePlaceText(trimmedQuery)
+  const nearKey = near ? `${near.lat.toFixed(2)},${near.lng.toFixed(2)}` : 'none'
+  return `${normalized}|${nearKey}`
+}
+
+function readSearchCache(key: string): PlaceCandidate[] | null {
+  const entry = searchCache.get(key)
+  if (!entry) return null
+  if (entry.expiresAt <= Date.now()) {
+    searchCache.delete(key)
+    return null
+  }
+  return entry.results
+}
+
+function writeSearchCache(key: string, results: PlaceCandidate[]): void {
+  if (searchCache.size >= SEARCH_CACHE_MAX_ENTRIES) {
+    const oldestKey = searchCache.keys().next().value
+    if (oldestKey !== undefined) searchCache.delete(oldestKey)
+  }
+  searchCache.set(key, {
+    expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
+    results,
+  })
+}
 
 // よく使われる略称。Photon は略称では店舗を引けない
 const QUERY_ALIASES: Array<[RegExp, string]> = [
@@ -325,8 +362,15 @@ export async function searchPlaces(
   const trimmed = rawQuery.normalize('NFKC').trim()
   if (!trimmed) return []
 
-  const expanded = expandAliases(trimmed)
   const near = options.near ?? null
+  const cacheKey = buildSearchCacheKey(trimmed, near)
+  const cached = readSearchCache(cacheKey)
+  if (cached) return cached
+
+  const existingInFlight = inFlightSearches.get(cacheKey)
+  if (existingInFlight) return existingInFlight
+
+  const expanded = expandAliases(trimmed)
   const context: SearchContext = {
     query: normalizePlaceText(expanded),
     tokens: expanded.split(/[\s\u3000]+/).map(normalizePlaceText).filter(Boolean),
@@ -335,39 +379,50 @@ export async function searchPlaces(
     near,
   }
 
-  const requests: Array<Promise<SourceCandidate[]>> = [
-    searchPhoton(expanded, near, options.signal, { limit: 15 }),
-    searchGsi(trimmed, options.signal),
-  ]
-  if (context.isStationQuery) {
-    // OSM の駅は「仙台」のように「駅」を付けずに登録されているので、駅に絞って別に引く
-    requests.push(searchPhoton(expanded.slice(0, -1).trim(), near, options.signal, { limit: 5, osmTag: 'railway:station' }))
-  }
+  const runSearch = (async () => {
+    const requests: Array<Promise<SourceCandidate[]>> = [
+      searchPhoton(expanded, near, options.signal, { limit: 15 }),
+      searchGsi(trimmed, options.signal),
+    ]
+    if (context.isStationQuery) {
+      // OSM の駅は「仙台」のように「駅」を付けずに登録されているので、駅に絞って別に引く
+      requests.push(searchPhoton(expanded.slice(0, -1).trim(), near, options.signal, { limit: 5, osmTag: 'railway:station' }))
+    }
 
-  const settled = await Promise.allSettled(requests)
-  if (settled.every((result) => result.status === 'rejected')) {
-    throw new Error('All place search requests failed')
-  }
+    const settled = await Promise.allSettled(requests)
+    if (settled.every((result) => result.status === 'rejected')) {
+      throw new Error('All place search requests failed')
+    }
 
-  const found = settled.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
-  const pool = found
-    .filter((candidate) => candidate.source !== 'gsi' || isRelevantGsiResult(candidate, context))
-    .map((candidate) => ({ candidate: withFallbackAddress(candidate, found), score: scoreCandidate(candidate, context) }))
-    .sort((a, b) => b.score - a.score)
+    const found = settled.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
+    const pool = found
+      .filter((candidate) => candidate.source !== 'gsi' || isRelevantGsiResult(candidate, context))
+      .map((candidate) => ({ candidate: withFallbackAddress(candidate, found), score: scoreCandidate(candidate, context) }))
+      .sort((a, b) => b.score - a.score)
 
-  const topScore = pool[0]?.score ?? 0
-  const picked: PlaceCandidate[] = []
-  for (const { candidate, score } of pool) {
-    if (picked.length >= MAX_CANDIDATES) break
-    if (score < topScore * 0.3) break
-    if (picked.some((existing) => isDuplicate(existing, candidate))) continue
-    picked.push({
-      id: candidate.id,
-      name: candidate.name,
-      address: candidate.address,
-      lat: candidate.lat,
-      lng: candidate.lng,
-    })
+    const topScore = pool[0]?.score ?? 0
+    const picked: PlaceCandidate[] = []
+    for (const { candidate, score } of pool) {
+      if (picked.length >= MAX_CANDIDATES) break
+      if (score < topScore * 0.3) break
+      if (picked.some((existing) => isDuplicate(existing, candidate))) continue
+      picked.push({
+        id: candidate.id,
+        name: candidate.name,
+        address: candidate.address,
+        lat: candidate.lat,
+        lng: candidate.lng,
+      })
+    }
+
+    writeSearchCache(cacheKey, picked)
+    return picked
+  })()
+
+  inFlightSearches.set(cacheKey, runSearch)
+  try {
+    return await runSearch
+  } finally {
+    inFlightSearches.delete(cacheKey)
   }
-  return picked
 }
