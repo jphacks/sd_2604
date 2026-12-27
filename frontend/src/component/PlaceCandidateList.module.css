@@ -124,3 +124,10 @@
   color: #47615d;
   font-size: clamp(13px, 3.6vw, 15px);
 }
+
+.attribution {
+  margin: 2px 0 0;
+  color: #6b7a72;
+  font-size: 10.5px;
+  line-height: 1.4;
+}

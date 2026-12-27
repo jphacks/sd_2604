@@ -46,7 +46,7 @@ URLを共有してルームに入るだけで、メンバーの現在地と「�
 地図と時間が表示されるだけのUIにより報告のハードルを下げています。
 ### 位置情報のジャミング
 いくら待ち合わせのためとは言え、自分の家の場所までは知られたくないですよね？
-もうつくでは集合地点から500m以上離れた段階で具体的な位置が秘匿され、さらにオプションのジャミングをかければサーバーに送られるのは集合地点から距離のみとなり、プライバシーを守りながら遅刻できます！
+もうつくでは、集合地点から 500m 以上離れていてジャミングが ON の場合、約 700m グリッドの中心へ丸めた緯度・経度（および 45 度刻みの大まかな方角）のみをサーバーへ送信し、正確な現在地を秘匿します。集合地点から 500m 以内に入った場合、またはジャミングを OFF にした場合は現在地座標を送信します。
 <img width="1080" height="233" alt="Screenshot_20261018-122236" src="https://github.com/user-attachments/assets/cf95ea7a-38a4-446a-b9ab-906ea1e69937" />
 ## 使用技術
 ### フロントエンド
@@ -60,3 +60,10 @@ URLを共有してルームに入るだけで、メンバーの現在地と「�
 - Hono
 - Cloudflare Workers
 - TypeScript
+
+## 出典・帰属表記
+- 地図タイル：[OpenFreeMap](https://openfreemap.org/) / © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors
+- 場所検索：[Photon](https://photon.komoot.io/)（OpenStreetMap データ利用）、[国土地理院 ジオコーディング API](https://msearch.gsi.go.jp/)（出典：国土地理院）
+
+## ライセンス
+[MIT License](LICENSE)

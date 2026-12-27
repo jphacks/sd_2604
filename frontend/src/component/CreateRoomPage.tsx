@@ -4,6 +4,7 @@ import { usePlaceSearch } from '../hooks/usePlaceSearch'
 import type { PlaceCandidate } from '../utils/geocoding'
 import { getDeviceId, writeRoomOwnerId, writeRoomParticipant } from '../utils/storage'
 import styles from './EntryPage.module.css'
+import LegalLinks from './LegalLinks'
 import type { MapApiClient } from './MapApiClient'
 import PlaceCandidateList from './PlaceCandidateList'
 
@@ -203,6 +204,7 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
             {isSubmitting ? '作成中...' : '新しい部屋を作る'}
           </button>
         </form>
+        <LegalLinks />
       </div>
     </div>
   )
