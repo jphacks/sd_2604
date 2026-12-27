@@ -3,6 +3,7 @@ import { useGrantedPosition } from '../hooks/useGrantedPosition'
 import { usePlaceSearch } from '../hooks/usePlaceSearch'
 import type { PlaceCandidate } from '../utils/geocoding'
 import { getDeviceId, writeRoomOwnerId, writeRoomParticipant } from '../utils/storage'
+import AppFooter from './AppFooter'
 import styles from './EntryPage.module.css'
 import type { MapApiClient } from './MapApiClient'
 import PlaceCandidateList from './PlaceCandidateList'
@@ -203,6 +204,7 @@ export default function CreateRoomPage({ apiClient, onRoomCreated }: CreateRoomP
             {isSubmitting ? '作成中...' : '新しい部屋を作る'}
           </button>
         </form>
+        <AppFooter />
       </div>
     </div>
   )

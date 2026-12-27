@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import AppFooter from './AppFooter'
 import './RoomLayout.css'
 
 function formatMeetingDate(value?: string): string {
@@ -115,6 +116,8 @@ export default function RoomLayout({
           {children}
         </section>
       )}
+
+      <AppFooter compact />
     </main>
   )
 }

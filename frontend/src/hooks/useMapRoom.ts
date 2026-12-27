@@ -24,6 +24,8 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
   const [viewRevision, setViewRevision] = useState(0)
   const [isLeavingRoom, setIsLeavingRoom] = useState(false)
   const [leaveRoomError, setLeaveRoomError] = useState<string | null>(null)
+  const [isDeletingRoom, setIsDeletingRoom] = useState(false)
+  const [deleteRoomError, setDeleteRoomError] = useState<string | null>(null)
 
   const currentParticipantId = participantId ?? readRoomParticipant(roomId)?.id ?? null
   const persistedOwnerId = readRoomOwnerId(roomId)
@@ -53,7 +55,7 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
   }, [apiClient, roomId])
 
   useEffect(() => {
-    if (isLeavingRoom) return
+    if (isLeavingRoom || isDeletingRoom) return
     let disposed = false
 
     const runRefresh = async () => {
@@ -75,7 +77,7 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
       disposed = true
       window.clearInterval(intervalId)
     }
-  }, [apiClient, isLeavingRoom, roomId])
+  }, [apiClient, isDeletingRoom, isLeavingRoom, roomId])
 
   const destination = previewDestination ?? mapState?.destination ?? null
   const meetingTime = roomInfoMeetingTime ?? mapState?.meetingTime ?? null
@@ -181,6 +183,31 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
     }
   }
 
+  const clearDeleteRoomError = () => {
+    setDeleteRoomError(null)
+  }
+
+  const deleteRoom = async (): Promise<boolean> => {
+    if (!roomId) return false
+    if (!isOwner || !currentParticipantId) {
+      setDeleteRoomError('オーナーだけがルームを削除できます。')
+      return false
+    }
+
+    setIsDeletingRoom(true)
+    setDeleteRoomError(null)
+
+    try {
+      await apiClient.deleteRoom(roomId, currentParticipantId)
+      return true
+    } catch {
+      setDeleteRoomError('ルームの削除に失敗しました。通信環境を確認してもう一度お試しください。')
+      return false
+    } finally {
+      setIsDeletingRoom(false)
+    }
+  }
+
   return {
     mapState,
     connectionError,
@@ -200,6 +227,8 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
     currentParticipantId,
     isLeavingRoom,
     leaveRoomError,
+    isDeletingRoom,
+    deleteRoomError,
     setIsPickingOnMap,
     setPreviewDestination,
     saveDestination,
@@ -208,5 +237,7 @@ export function useMapRoom({ apiClient, roomId, participantId, roomInfoMeetingTi
     handleAddDelay,
     clearLeaveRoomError,
     leaveRoom,
+    clearDeleteRoomError,
+    deleteRoom,
   }
 }

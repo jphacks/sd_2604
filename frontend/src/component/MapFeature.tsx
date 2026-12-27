@@ -2,6 +2,7 @@ import { useState } from 'react'
 import '../App.css'
 import { useMapRoom } from '../hooks/useMapRoom'
 import DestinationMap from './DestinationMap'
+import DeleteRoomDialog from './DeleteRoomDialog'
 import DestinationSettings from './DestinationSettings'
 import LeaveRoomDialog from './LeaveRoomDialog'
 import type { MapApiClient } from './MapApiClient'
@@ -27,6 +28,7 @@ interface MapFeatureProps {
 
 export default function MapFeature({ apiClient, participant, roomInfo, roomId, onLeaveRoom }: MapFeatureProps) {
   const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false)
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
   const {
     mapState,
     connectionError,
@@ -45,6 +47,8 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
     meetingTime,
     isLeavingRoom,
     leaveRoomError,
+    isDeletingRoom,
+    deleteRoomError,
     setIsPickingOnMap,
     setPreviewDestination,
     saveDestination,
@@ -53,6 +57,8 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
     handleAddDelay,
     clearLeaveRoomError,
     leaveRoom,
+    clearDeleteRoomError,
+    deleteRoom,
   } = useMapRoom({
     apiClient,
     roomId,
@@ -75,6 +81,25 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
     const left = await leaveRoom()
     if (left) {
       setIsLeaveDialogOpen(false)
+      onLeaveRoom?.()
+    }
+  }
+
+  const handleOpenDeleteDialog = () => {
+    clearDeleteRoomError()
+    setIsDeleteDialogOpen(true)
+  }
+
+  const handleCancelDeleteDialog = () => {
+    if (isDeletingRoom) return
+    clearDeleteRoomError()
+    setIsDeleteDialogOpen(false)
+  }
+
+  const handleConfirmDelete = async () => {
+    const deleted = await deleteRoom()
+    if (deleted) {
+      setIsDeleteDialogOpen(false)
       onLeaveRoom?.()
     }
   }
@@ -136,7 +161,10 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
         userId={participant?.id}
         userName={participant?.name}
         isLeaving={isLeavingRoom}
+        isDeletingRoom={isDeletingRoom}
+        isOwner={isOwner}
         onRequestLeave={roomId && onLeaveRoom ? handleOpenLeaveDialog : undefined}
+        onRequestDeleteRoom={roomId && onLeaveRoom && isOwner ? handleOpenDeleteDialog : undefined}
       />
       <LeaveRoomDialog
         isOpen={isLeaveDialogOpen}
@@ -146,6 +174,14 @@ export default function MapFeature({ apiClient, participant, roomInfo, roomId, o
         errorMessage={leaveRoomError}
         onCancel={handleCancelLeaveDialog}
         onConfirm={() => void handleConfirmLeave()}
+      />
+      <DeleteRoomDialog
+        isOpen={isDeleteDialogOpen}
+        isDeleting={isDeletingRoom}
+        memberCount={mapState?.members.length ?? 1}
+        errorMessage={deleteRoomError}
+        onCancel={handleCancelDeleteDialog}
+        onConfirm={() => void handleConfirmDelete()}
       />
     </RoomLayout>
   )

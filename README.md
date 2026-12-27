@@ -60,3 +60,12 @@ URLを共有してルームに入るだけで、メンバーの現在地と「�
 - Hono
 - Cloudflare Workers
 - TypeScript
+
+## 運営・お問い合わせ
+
+不具合の報告、権利侵害の申し立て、ルーム・位置情報データの緊急削除要請などは、以下の連絡窓口までご連絡ください。
+
+- **連絡窓口**: [GitHub Issues](https://github.com/jphacks/sd_2604/issues)
+  - ※ 本番環境では環境変数 `VITE_CONTACT_EMAIL` / `VITE_CONTACT_URL` でアプリ内フッターの連絡先を任意の窓口へ切り替えられます。
+- **ルームデータの即時削除**: ルームのオーナーは、ルーム画面下部の「ルームを削除」から全員退出を待たずにルームおよび位置情報データを即時削除できます。
+- **運用・緊急停止手順**: チーム向けのサービス停止・KV データ消去手順は [`docs/OPERATIONS_RUNBOOK.md`](docs/OPERATIONS_RUNBOOK.md) を参照してください。
